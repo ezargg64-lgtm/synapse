@@ -103,3 +103,7 @@ version history penuh, permission per folder. Semua tidak menambah skor.
 - Rencana ngebut Ahmad (21 Des 21.52 WIB): tunggu limit 5 jam Gemini reset 22.50 WIB, lalu mulai bangun Synapse
   pakai agy model gemini-helium-high. Kalau limit lagi, ganti akun ke ejarganteng24@gmail.com,
   lanjut pakai gemini-4-hydrogen-high, ngebut non stop.
+- Strategi rotasi limit (Ahmad, 21 Des 21.57 WIB): gonta-ganti akun tiap limit 5 jam habis.
+  ezargg64 habis, ganti ejarganteng24. ejarganteng24 plan biasa, limitnya weekly, jadi sekali
+  kena limit weekly dia istirahat lama, ganti balik ke ezargg64 sambil nunggu limit 5 jam-nya
+  reset, lalu pakai model Opus sekalian di ezargg64. Ganti akun tetap login ulang OAuth oleh Ahmad.
