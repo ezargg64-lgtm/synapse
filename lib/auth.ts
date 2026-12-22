@@ -105,8 +105,18 @@ export function verifySessionToken(token: string | undefined | null): string | n
   }
 }
 
+/**
+ * Public demo mode: when SYNAPSE_PUBLIC_DEMO=1 the dashboard is open to
+ * anyone with the link, no login. Off by default; only enable on a demo
+ * deployment with throwaway data, never on a private instance.
+ */
+export function isPublicDemo(): boolean {
+  return process.env.SYNAPSE_PUBLIC_DEMO === "1";
+}
+
 /** Username of the logged-in owner, or null. Never throws. */
 export function getOwner(req: NextRequest): string | null {
+  if (isPublicDemo()) return process.env.OWNER_USERNAME ?? "demo";
   // Read the cookie outside try/catch: Next uses a thrown signal here to opt the
   // route out of prerendering, and that must not be swallowed.
   const token = req.cookies.get(SESSION_COOKIE)?.value;
