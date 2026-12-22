@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
+import MainShell from "@/components/MainShell";
 import NavShell from "@/components/NavShell";
 import "./globals.css";
 
@@ -39,9 +40,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Suspense fallback={<NavFallback />}>
           <NavShell />
         </Suspense>
-        <main className="flex-1 w-full mx-auto max-w-6xl px-3 sm:px-6 py-4 sm:py-6 min-w-0">
-          {children}
-        </main>
+        <Suspense fallback={<main className="flex-1 w-full min-w-0">{children}</main>}>
+          <MainShell>{children}</MainShell>
+        </Suspense>
       </body>
     </html>
   );

@@ -165,7 +165,7 @@ function ConnectManager() {
               value={key}
               onChange={(e) => setKey(e.target.value)}
               placeholder="syn_… (create one on the Agents page)"
-              className="w-full rounded-lg border border-border bg-canvas-bg px-3 py-2 font-mono text-sm text-ink outline-none focus:border-teal focus:ring-2 focus:ring-teal/25"
+              className="min-h-[42px] w-full rounded-[8px] border border-border bg-canvas-bg px-3 font-mono text-sm text-ink outline-none focus:border-teal focus:ring-2 focus:ring-teal/25"
             />
             <p className="text-[11px] text-ink/65">
               The key stays in this tab and is never sent by this page. Leave it empty to copy
@@ -176,7 +176,7 @@ function ConnectManager() {
       </section>
 
       {copyError && (
-        <div role="alert" className="rounded-xl bg-accent px-4 py-3 text-sm font-medium text-ink synapse-fade-in">
+        <div role="alert" className="rounded-[12px] bg-accent px-4 py-3 text-sm font-medium text-ink synapse-fade-in">
           {copyError}
         </div>
       )}
@@ -186,7 +186,7 @@ function ConnectManager() {
           <section
             key={snippet.id}
             style={{ "--stagger-index": Math.min(idx, 12) } as CSSProperties}
-            className="synapse-stagger overflow-hidden rounded-2xl border border-border bg-surface min-w-0"
+            className="synapse-stagger overflow-hidden rounded-[16px] border border-border bg-surface min-w-0"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
               <div className="min-w-0">
@@ -196,7 +196,7 @@ function ConnectManager() {
               <button
                 type="button"
                 onClick={() => void handleCopy(snippet.id, snippet.text)}
-                className="synapse-press shrink-0 rounded-lg bg-teal px-3.5 py-1.5 text-xs font-semibold text-ink hover:opacity-90 cursor-pointer"
+                className="synapse-press min-h-[40px] shrink-0 rounded-[8px] bg-teal px-4 text-xs font-semibold text-ink hover:opacity-90 cursor-pointer"
               >
                 {copiedId === snippet.id ? "Copied!" : "Copy"}
               </button>

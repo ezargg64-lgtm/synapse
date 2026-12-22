@@ -8,25 +8,27 @@ import { isValidSlug, slugify } from "@/lib/wikilinks";
 const WIKILINK_RE = /\[\[([^\[\]|\n]+)(?:\|([^\[\]\n]*))?\]\]/g;
 
 /**
- * Convert [[slug]] and [[slug|label]] to internal Markdown links [label](/notes/slug)
- * while leaving fenced code blocks and inline code spans untouched.
+ * Convert [[slug]] and [[slug|label]] to internal Markdown links [title](/notes/slug)
+ * resolving slugs to human-readable titles when provided, while leaving code untouched.
  */
-function transformWikilinks(markdown: string): string {
-  // Split out fenced code blocks first
+function transformWikilinks(
+  markdown: string,
+  titleBySlug?: Record<string, string>,
+): string {
   const fenceParts = markdown.split(/(```[\s\S]*?```)/g);
   return fenceParts
     .map((part, i) => {
-      if (i % 2 === 1) return part; // fenced code block
-      // Split out inline code spans
+      if (i % 2 === 1) return part;
       const inlineParts = part.split(/(`[^`\n]*`)/g);
       return inlineParts
         .map((seg, j) => {
-          if (j % 2 === 1) return seg; // inline code
+          if (j % 2 === 1) return seg;
           return seg.replace(WIKILINK_RE, (full, rawTarget: string, rawLabel?: string) => {
             const target = rawTarget.trim();
             const slug = isValidSlug(target) ? target : slugify(target);
             if (!isValidSlug(slug)) return full;
-            const label = rawLabel?.trim() || target;
+            const resolved = titleBySlug?.[slug];
+            const label = rawLabel?.trim() || resolved || target;
             const safeLabel = label.replace(/([\[\]])/g, "\\$1");
             return `[${safeLabel}](/notes/${encodeURIComponent(slug)})`;
           });
@@ -48,11 +50,20 @@ function isSafeHref(href: string | undefined): boolean {
   }
 }
 
-export default function MarkdownView({ content }: { content: string }) {
-  const transformed = transformWikilinks(content);
+export default function MarkdownView({
+  content,
+  titleBySlug,
+  variant = "light",
+}: {
+  content: string;
+  titleBySlug?: Record<string, string>;
+  variant?: "light" | "dark";
+}) {
+  const transformed = transformWikilinks(content, titleBySlug);
+  const isDark = variant === "dark";
 
   return (
-    <div className="synapse-md">
+    <div className={`synapse-md ${isDark ? "synapse-md-dark" : ""}`}>
       {/* No rehype-raw: raw HTML is intentionally escaped to prevent XSS */}
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
@@ -65,7 +76,11 @@ export default function MarkdownView({ content }: { content: string }) {
               return (
                 <Link
                   href={href}
-                  className="font-medium text-dark bg-teal/20 hover:bg-teal/40 rounded px-1 py-0.5 underline decoration-teal underline-offset-2 transition-colors duration-200 ease-out"
+                  className={
+                    isDark
+                      ? "font-medium text-teal bg-teal/15 hover:bg-teal/28 rounded-[6px] px-1 py-0.5 underline decoration-teal/70 underline-offset-2 transition-colors duration-200 ease-out"
+                      : "font-medium text-dark bg-teal/20 hover:bg-teal/35 rounded-[6px] px-1 py-0.5 underline decoration-teal underline-offset-2 transition-colors duration-200 ease-out"
+                  }
                 >
                   {children}
                 </Link>
@@ -75,7 +90,11 @@ export default function MarkdownView({ content }: { content: string }) {
               return (
                 <Link
                   href={href}
-                  className="font-medium text-dark underline decoration-teal underline-offset-2 hover:opacity-80"
+                  className={
+                    isDark
+                      ? "font-medium text-white underline decoration-teal underline-offset-2 hover:opacity-80"
+                      : "font-medium text-dark underline decoration-teal underline-offset-2 hover:opacity-80"
+                  }
                 >
                   {children}
                 </Link>
@@ -86,7 +105,11 @@ export default function MarkdownView({ content }: { content: string }) {
                 href={href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="font-medium text-dark underline decoration-accent underline-offset-2 hover:opacity-80"
+                className={
+                  isDark
+                    ? "font-medium text-accent underline decoration-accent/80 underline-offset-2 hover:opacity-80"
+                    : "font-medium text-dark underline decoration-accent underline-offset-2 hover:opacity-80"
+                }
               >
                 {children}
               </a>

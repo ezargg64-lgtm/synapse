@@ -18,6 +18,9 @@ export default function NavShell() {
   const [username, setUsername] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
 
+  const isBrain = pathname === "/";
+  const isLogin = pathname === "/login";
+
   const checkSession = useCallback(async () => {
     try {
       const res = await fetch("/api/auth/me", { cache: "no-store" });
@@ -77,60 +80,122 @@ export default function NavShell() {
     return pathname === href || pathname.startsWith(`${href}/`);
   };
 
-  return (
-    <header className="sticky top-0 z-30 w-full bg-dark text-white border-b border-teal/25">
-      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-1.5 sm:gap-3 px-2.5 sm:px-6 min-w-0">
-        <Link
-          href="/"
-          className="synapse-press flex shrink-0 items-center gap-1.5 sm:gap-2 rounded-lg py-1 pr-1 font-semibold tracking-tight text-white hover:opacity-90"
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            className="h-5 w-5 sm:h-6 sm:w-6 shrink-0"
-            fill="none"
-          >
-            <line x1="6" y1="7" x2="18" y2="6" stroke="#7CB3AE" strokeWidth="1.75" />
-            <line x1="6" y1="7" x2="12" y2="18" stroke="#7CB3AE" strokeWidth="1.75" />
-            <line x1="18" y1="6" x2="12" y2="18" stroke="#24B3A7" strokeWidth="1.75" />
-            <circle cx="6" cy="7" r="3.2" fill="#24B3A7" />
-            <circle cx="18" cy="6" r="2.8" fill="#F2AA31" />
-            <circle cx="12" cy="18" r="3" fill="#7CB3AE" />
-          </svg>
-          <span className="text-sm sm:text-[15px] leading-none">Synapse</span>
-        </Link>
+  // Hide navigation bar chrome before login on the login screen
+  if (isLogin && !username) {
+    return (
+      <header className="w-full bg-[#061514] text-white border-b border-light/15">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
+          <div className="flex items-center gap-2 font-semibold tracking-tight text-white">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="h-6 w-6 shrink-0"
+              fill="none"
+            >
+              <line x1="6" y1="7" x2="18" y2="6" stroke="#7CB3AE" strokeWidth="1.75" />
+              <line x1="6" y1="7" x2="12" y2="18" stroke="#7CB3AE" strokeWidth="1.75" />
+              <line x1="18" y1="6" x2="12" y2="18" stroke="#24B3A7" strokeWidth="1.75" />
+              <circle cx="6" cy="7" r="3.2" fill="#24B3A7" />
+              <circle cx="18" cy="6" r="2.8" fill="#F2AA31" />
+              <circle cx="12" cy="18" r="3" fill="#7CB3AE" />
+            </svg>
+            <span className="text-[15px] leading-none">Synapse</span>
+          </div>
+        </div>
+      </header>
+    );
+  }
 
-        <nav aria-label="Main navigation" className="flex items-center gap-0.5 sm:gap-1.5 min-w-0">
-          {NAV_ITEMS.map((item) => {
-            const active = isActive(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`synapse-press whitespace-nowrap rounded-md px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-sm font-medium ${
-                  active
-                    ? "bg-teal text-ink"
-                    : "text-white hover:bg-white/10"
-                }`}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
+  return (
+    <header
+      className={
+        isBrain
+          ? "fixed top-0 left-0 right-0 z-40 w-full synapse-glass text-white border-x-0 border-t-0"
+          : "sticky top-0 z-30 w-full bg-dark text-white border-b border-teal/25"
+      }
+    >
+      <div
+        className={`mx-auto flex flex-col sm:flex-row sm:h-14 items-stretch sm:items-center justify-between gap-0 sm:gap-3 ${
+          isBrain ? "max-w-none px-3 sm:px-5" : "max-w-6xl px-3 sm:px-6"
+        } min-w-0`}
+      >
+        <div className="flex h-12 sm:h-auto items-center justify-between gap-2 min-w-0">
+          <Link
+            href="/"
+            className="synapse-press flex shrink-0 min-h-[40px] items-center gap-2 rounded-[8px] pr-2 font-semibold tracking-tight text-white"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="h-5 w-5 sm:h-6 sm:w-6 shrink-0"
+              fill="none"
+            >
+              <line x1="6" y1="7" x2="18" y2="6" stroke="#7CB3AE" strokeWidth="1.75" />
+              <line x1="6" y1="7" x2="12" y2="18" stroke="#7CB3AE" strokeWidth="1.75" />
+              <line x1="18" y1="6" x2="12" y2="18" stroke="#24B3A7" strokeWidth="1.75" />
+              <circle cx="6" cy="7" r="3.2" fill="#24B3A7" />
+              <circle cx="18" cy="6" r="2.8" fill="#F2AA31" />
+              <circle cx="12" cy="18" r="3" fill="#7CB3AE" />
+            </svg>
+            <span className="text-[15px] leading-none">Synapse</span>
+          </Link>
 
           {username && (
             <button
               type="button"
               onClick={handleLogout}
               disabled={loggingOut}
-              className="synapse-press ml-0.5 sm:ml-1 whitespace-nowrap rounded-md border border-light/40 px-1.5 sm:px-2.5 py-1.5 text-[11px] sm:text-sm font-medium text-white hover:bg-white/10 disabled:opacity-60 cursor-pointer"
+              className="synapse-press sm:hidden min-h-[40px] px-3 whitespace-nowrap rounded-[8px] border border-light/35 text-xs font-medium text-white hover:bg-white/10 disabled:opacity-60 cursor-pointer"
               title={`Signed in as ${username}`}
             >
-              {loggingOut ? "..." : "Out"}
-              <span className="hidden sm:inline"> · log out</span>
+              {loggingOut ? "Signing out…" : "Log out"}
             </button>
           )}
-        </nav>
+        </div>
+
+        {username && (
+          <nav
+            aria-label="Main navigation"
+            className="grid grid-cols-4 sm:flex items-center gap-1 sm:gap-1 pb-1.5 sm:pb-0 sm:rounded-[12px] sm:bg-white/5 sm:p-1 sm:border sm:border-light/15 min-w-0"
+          >
+            {NAV_ITEMS.map((item) => {
+              const active = isActive(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`synapse-press flex min-h-[40px] sm:min-h-[34px] items-center justify-center whitespace-nowrap rounded-[8px] px-2 sm:px-3.5 text-xs sm:text-sm font-medium ${
+                    active
+                      ? "bg-teal text-ink"
+                      : "text-white/90 hover:bg-white/10"
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
+          </nav>
+        )}
+
+        <div className="hidden sm:flex items-center gap-2 shrink-0">
+          {isBrain && username && (
+            <span className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[8px] border border-light/20 bg-white/5 px-2.5 text-xs font-medium text-white/90">
+              <span className="h-2 w-2 rounded-full bg-teal synapse-live-dot" />
+              Live
+            </span>
+          )}
+          {username && (
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={loggingOut}
+              className="synapse-press min-h-[36px] whitespace-nowrap rounded-[8px] border border-light/35 px-3 text-xs sm:text-sm font-medium text-white hover:bg-white/10 disabled:opacity-60 cursor-pointer"
+              title={`Signed in as ${username}`}
+            >
+              {loggingOut ? "Signing out…" : "Log out"}
+            </button>
+          )}
+        </div>
       </div>
     </header>
   );

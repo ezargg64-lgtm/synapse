@@ -62,14 +62,9 @@ export default function LoginPage() {
 
   return (
     <div className="mx-auto flex min-h-[72vh] w-full max-w-sm flex-col justify-center synapse-enter">
-      <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
+      <div className="overflow-hidden rounded-[16px] border border-border bg-surface shadow-sm">
         <div className="bg-dark px-6 py-5 text-white">
-          <p className="font-mono text-xs uppercase tracking-wider text-light">
-            Owner access
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">
-            Sign in to Synapse
-          </h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Sign in to Synapse</h1>
           <p className="mt-1 text-xs text-white/80">
             One shared brain for your AI agents.
           </p>
@@ -88,8 +83,8 @@ export default function LoginPage() {
               required
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              className="w-full rounded-lg border border-border bg-canvas-bg px-3 py-2 text-sm text-ink outline-none focus:border-teal focus:ring-2 focus:ring-teal/25"
-              placeholder="owner"
+              className="min-h-[42px] w-full rounded-[8px] border border-border bg-canvas-bg px-3 text-sm text-ink outline-none focus:border-teal focus:ring-2 focus:ring-teal/25"
+              placeholder="Enter username"
             />
           </div>
 
@@ -105,15 +100,15 @@ export default function LoginPage() {
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg border border-border bg-canvas-bg px-3 py-2 text-sm text-ink outline-none focus:border-teal focus:ring-2 focus:ring-teal/25"
-              placeholder="••••••••"
+              className="min-h-[42px] w-full rounded-[8px] border border-border bg-canvas-bg px-3 text-sm text-ink outline-none focus:border-teal focus:ring-2 focus:ring-teal/25"
+              placeholder="Enter password"
             />
           </div>
 
           {error && (
             <div
               role="alert"
-              className="rounded-lg bg-accent px-3 py-2 text-xs font-medium text-ink synapse-fade-in"
+              className="rounded-[8px] bg-accent px-3 py-2 text-xs font-medium text-ink synapse-fade-in"
             >
               {error}
             </div>
@@ -122,7 +117,7 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="synapse-press w-full rounded-lg bg-teal px-4 py-2.5 text-sm font-semibold text-ink hover:opacity-90 disabled:opacity-60 cursor-pointer"
+            className="synapse-press min-h-[44px] w-full rounded-[8px] bg-teal px-4 text-sm font-semibold text-ink hover:opacity-90 disabled:opacity-60 cursor-pointer"
           >
             {submitting ? "Signing in…" : "Sign in"}
           </button>

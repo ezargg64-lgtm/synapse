@@ -540,7 +540,7 @@ export default function BrainGraph({
   return (
     <div
       ref={containerRef}
-      className="relative h-[420px] sm:h-[520px] w-full overflow-hidden rounded-2xl bg-dark border border-teal/30 shadow-sm"
+      className="relative h-full min-h-[340px] w-full overflow-hidden bg-dark"
     >
       <canvas
         ref={canvasRef}

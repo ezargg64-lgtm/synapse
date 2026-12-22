@@ -9,6 +9,7 @@ import {
   type FormEvent,
 } from "react";
 import AuthGuard, { useNow } from "@/components/AuthGuard";
+import { describeActivity } from "@/components/activityFormat";
 import {
   actionBadgeColor,
   formatRelativeTime,
@@ -17,7 +18,11 @@ import {
   type AgentRecord,
 } from "@/components/types";
 
-const COLOR_PRESETS = ["#24B3A7", "#F2AA31", "#7CB3AE"];
+const COLOR_PRESETS = [
+  { hex: "#24B3A7", label: "Teal" },
+  { hex: "#F2AA31", label: "Amber" },
+  { hex: "#7CB3AE", label: "Sage" },
+];
 
 type IssuedKey = {
   agentName: string;
@@ -42,14 +47,18 @@ function AgentsManager() {
   const [issuedKey, setIssuedKey] = useState<IssuedKey | null>(null);
   const [copied, setCopied] = useState(false);
 
-  // Inline revoke confirmation
+  // Inline revoke confirmation (Cancel first, action-named confirm button)
   const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
 
   const fetchAgents = useCallback(async () => {
     const res = await fetch("/api/agents", { cache: "no-store" });
     if (!res.ok) {
-      throw new Error(res.status === 401 ? "Unauthorized" : "Could not load agents.");
+      throw new Error(
+        res.status === 401
+          ? "Your session expired. Please sign in again."
+          : "Could not load agents.",
+      );
     }
     const data = (await res.json()) as { agents: AgentRecord[] };
     setAgents(data.agents ?? []);
@@ -62,7 +71,11 @@ function AgentsManager() {
         const res = await fetch("/api/agents", { cache: "no-store" });
         if (!active) return;
         if (!res.ok) {
-          setError(res.status === 401 ? "Unauthorized" : "Could not load agents.");
+          setError(
+            res.status === 401
+              ? "Your session expired. Please sign in again."
+              : "Could not load agents.",
+          );
           return;
         }
         const data = (await res.json()) as { agents: AgentRecord[] };
@@ -170,10 +183,10 @@ function AgentsManager() {
       </div>
 
       {/* Create / Rotate Key form */}
-      <section className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
+      <section className="rounded-[16px] border border-border bg-surface p-4 sm:p-5">
         <h2 className="text-sm font-semibold text-ink">Create or rotate agent key</h2>
         <p className="mt-0.5 text-xs text-ink/70">
-          Using an existing agent name rotates its key and clears revoked status.
+          Using an existing name rotates its key and restores access.
         </p>
 
         <form
@@ -191,28 +204,27 @@ function AgentsManager() {
               maxLength={40}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Jarvis"
-              className="w-full rounded-lg border border-border bg-canvas-bg px-3 py-2 text-sm text-ink outline-none focus:border-teal focus:ring-2 focus:ring-teal/25"
+              placeholder="Agent name"
+              className="min-h-[42px] w-full rounded-[8px] border border-border bg-canvas-bg px-3 text-sm text-ink outline-none focus:border-teal focus:ring-2 focus:ring-teal/25"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="agent-color" className="block text-xs font-medium text-ink">
-              Color
-            </label>
+            <span className="block text-xs font-medium text-ink">Signal color</span>
             <div className="flex items-center gap-2">
               {COLOR_PRESETS.map((preset) => (
                 <button
-                  key={preset}
+                  key={preset.hex}
                   type="button"
-                  onClick={() => setColor(preset)}
-                  aria-label={`Select color ${preset}`}
-                  className={`synapse-press h-8 w-8 rounded-full border-2 cursor-pointer ${
-                    color.toLowerCase() === preset.toLowerCase()
+                  onClick={() => setColor(preset.hex)}
+                  aria-label={`Select ${preset.label} color`}
+                  aria-pressed={color.toLowerCase() === preset.hex.toLowerCase()}
+                  className={`synapse-press min-h-[40px] min-w-[40px] rounded-full border-2 cursor-pointer ${
+                    color.toLowerCase() === preset.hex.toLowerCase()
                       ? "border-ink scale-105"
                       : "border-transparent"
                   }`}
-                  style={{ backgroundColor: preset }}
+                  style={{ backgroundColor: preset.hex }}
                 />
               ))}
               <input
@@ -220,18 +232,16 @@ function AgentsManager() {
                 type="color"
                 value={color}
                 onChange={(e) => setColor(e.target.value)}
-                className="h-8 w-9 cursor-pointer rounded border border-border bg-canvas-bg p-0.5"
+                aria-label="Custom signal color"
+                className="min-h-[40px] w-11 cursor-pointer rounded-[8px] border border-border bg-canvas-bg p-0.5"
               />
-              <span className="font-mono text-[11px] text-ink/70 uppercase">
-                {color}
-              </span>
             </div>
           </div>
 
           <button
             type="submit"
             disabled={submitting}
-            className="synapse-press shrink-0 rounded-lg bg-teal px-4 py-2 text-sm font-semibold text-ink hover:opacity-90 disabled:opacity-60 cursor-pointer"
+            className="synapse-press min-h-[42px] shrink-0 rounded-[8px] bg-teal px-4 text-sm font-semibold text-ink hover:opacity-90 disabled:opacity-60 cursor-pointer"
           >
             {submitting ? "Issuing…" : "Issue key"}
           </button>
@@ -240,7 +250,7 @@ function AgentsManager() {
         {formError && (
           <div
             role="alert"
-            className="mt-3 rounded-lg bg-accent px-3 py-2 text-xs font-medium text-ink synapse-fade-in"
+            className="mt-3 rounded-[8px] bg-accent px-3 py-2 text-xs font-medium text-ink synapse-fade-in"
           >
             {formError}
           </div>
@@ -249,40 +259,31 @@ function AgentsManager() {
         {issuedKey && (
           <div
             role="status"
-            className="mt-4 overflow-hidden rounded-xl border-2 border-accent bg-dark text-white synapse-enter"
+            className="mt-4 overflow-hidden rounded-[12px] border border-accent bg-dark text-white synapse-enter"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-accent px-4 py-2 text-ink">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-accent px-4 py-2.5 text-ink">
               <p className="text-xs font-bold">
-                {issuedKey.created ? "New key created" : "Key rotated"} for{" "}
-                {issuedKey.agentName} — shown ONCE
+                {issuedKey.created ? "New key for" : "Rotated key for"} {issuedKey.agentName} — copy now, shown once
               </p>
               <button
                 type="button"
                 onClick={() => setIssuedKey(null)}
-                className="synapse-press rounded bg-ink/15 px-2 py-0.5 text-[11px] font-semibold text-ink hover:bg-ink/25 cursor-pointer"
+                className="synapse-press min-h-[36px] rounded-[8px] bg-ink/15 px-3 text-xs font-semibold text-ink hover:bg-ink/25 cursor-pointer"
               >
                 Dismiss
               </button>
             </div>
-            <div className="p-4 space-y-2.5">
-              <p className="text-xs text-white/85">
-                Copy this key now. Only its SHA-256 hash is stored and it cannot be viewed again.
-              </p>
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                <code className="flex-1 break-all rounded-lg bg-ink/70 px-3 py-2 font-mono text-xs text-teal select-all">
-                  {issuedKey.key}
-                </code>
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className="synapse-press shrink-0 rounded-lg bg-teal px-3.5 py-2 text-xs font-semibold text-ink hover:opacity-90 cursor-pointer"
-                >
-                  {copied ? "Copied!" : "Copy key"}
-                </button>
-              </div>
-              <p className="font-mono text-[11px] text-light">
-                Header: Authorization: Bearer &lt;key&gt; — setup snippets on the Connect page.
-              </p>
+            <div className="p-4 flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <code className="flex-1 break-all rounded-[8px] bg-ink/70 px-3 py-2.5 font-mono text-xs text-teal select-all">
+                {issuedKey.key}
+              </code>
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="synapse-press min-h-[40px] shrink-0 rounded-[8px] bg-teal px-4 text-xs font-semibold text-ink hover:opacity-90 cursor-pointer"
+              >
+                {copied ? "Copied" : "Copy key"}
+              </button>
             </div>
           </div>
         )}
@@ -291,7 +292,7 @@ function AgentsManager() {
       {error && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-accent px-4 py-3 text-sm font-medium text-ink synapse-fade-in"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] bg-accent px-4 py-3 text-sm font-medium text-ink synapse-fade-in"
         >
           <span>{error}</span>
           <button
@@ -301,22 +302,22 @@ function AgentsManager() {
               setError(null);
               setRefreshCount((n) => n + 1);
             }}
-            className="synapse-press rounded-md bg-ink px-3 py-1 text-xs font-semibold text-white hover:opacity-90 cursor-pointer"
+            className="synapse-press min-h-[40px] rounded-[8px] bg-ink px-4 text-xs font-semibold text-white cursor-pointer"
           >
             Retry
           </button>
         </div>
       )}
 
-      {/* Agent cards */}
+      {/* Agent cards — zero raw hex codes */}
       {loading && agents.length === 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="h-44 rounded-2xl bg-muted synapse-skeleton" />
+            <div key={i} className="h-44 rounded-[16px] bg-muted synapse-skeleton" />
           ))}
         </div>
       ) : agents.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-surface px-6 py-12 text-center">
+        <div className="rounded-[16px] border border-dashed border-border bg-surface px-6 py-12 text-center">
           <p className="text-sm font-semibold text-ink">No agents yet</p>
           <p className="mt-1 text-xs text-ink/70">
             Issue your first key above to connect an agent.
@@ -329,18 +330,19 @@ function AgentsManager() {
             const active = now !== null && isAgentActive(agent.last_seen_at, agent.revoked_at, now);
             const dotColor = safeHexColor(agent.color, "#24B3A7");
             const isConfirming = confirmRevokeId === agent.id;
+            const lastDesc = agent.last_activity ? describeActivity(agent.last_activity) : null;
 
             return (
               <article
                 key={agent.id}
                 style={{ "--stagger-index": Math.min(idx, 12) } as CSSProperties}
-                className="synapse-stagger flex flex-col justify-between rounded-2xl border border-border bg-surface p-4 min-w-0"
+                className="synapse-stagger flex flex-col justify-between rounded-[16px] border border-border bg-surface p-4 min-w-0"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2 min-w-0">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span
-                        className="h-4 w-4 shrink-0 rounded-full ring-2 ring-ink/10"
+                        className="h-3.5 w-3.5 shrink-0 rounded-full ring-2 ring-ink/10"
                         style={{ backgroundColor: dotColor }}
                       />
                       <h3 className="truncate text-base font-semibold text-ink">
@@ -364,28 +366,20 @@ function AgentsManager() {
                     )}
                   </div>
 
-                  <dl className="mt-3 space-y-1.5 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-ink/65">Last seen</dt>
-                      <dd className="font-mono text-ink">
-                        {now === null ? "—" : formatRelativeTime(agent.last_seen_at, now)}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-ink/65">Color</dt>
-                      <dd className="font-mono uppercase text-ink/85">{dotColor}</dd>
-                    </div>
-                  </dl>
+                  <p className="mt-2.5 text-xs text-ink/65">
+                    Last seen{" "}
+                    <span className="font-mono text-ink">
+                      {now === null ? "—" : formatRelativeTime(agent.last_seen_at, now)}
+                    </span>
+                  </p>
 
-                  <div className="mt-3 rounded-xl border border-border/80 bg-canvas-bg px-3 py-2 text-xs min-w-0">
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-ink/60">
-                      Last activity
-                    </p>
-                    {agent.last_activity ? (
+                  <div className="mt-3 rounded-[12px] border border-border/80 bg-canvas-bg px-3 py-2.5 text-xs min-w-0">
+                    <p className="text-[11px] font-medium text-ink/60">Last activity</p>
+                    {agent.last_activity && lastDesc ? (
                       <div className="mt-1 space-y-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
                           <span
-                            className="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase text-ink"
+                            className="rounded-[6px] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-ink"
                             style={{
                               backgroundColor: actionBadgeColor(agent.last_activity.action),
                             }}
@@ -398,18 +392,18 @@ function AgentsManager() {
                               : formatRelativeTime(agent.last_activity.created_at, now)}
                           </span>
                         </div>
-                        {agent.last_activity.note ? (
+                        {lastDesc.noteSlug && lastDesc.target ? (
                           <Link
-                            href={`/notes/${encodeURIComponent(agent.last_activity.note.slug)}`}
+                            href={`/notes/${encodeURIComponent(lastDesc.noteSlug)}`}
                             className="block truncate font-medium text-dark underline decoration-teal/60 underline-offset-2 hover:decoration-teal"
                           >
-                            {agent.last_activity.note.title}
+                            {lastDesc.target}
                           </Link>
-                        ) : agent.last_activity.detail ? (
-                          <p className="truncate font-mono text-[11px] text-ink/75">
-                            {agent.last_activity.detail}
-                          </p>
-                        ) : null}
+                        ) : lastDesc.extra ? (
+                          <p className="truncate text-[11px] text-ink/75">{lastDesc.extra}</p>
+                        ) : (
+                          <p className="text-[11px] text-ink/70">{lastDesc.verb}</p>
+                        )}
                       </div>
                     ) : (
                       <p className="mt-1 text-ink/65">No activity yet.</p>
@@ -426,7 +420,7 @@ function AgentsManager() {
                         setColor(dotColor);
                         window.scrollTo({ top: 0, behavior: "smooth" });
                       }}
-                      className="synapse-press rounded-lg bg-light px-3 py-1.5 text-xs font-semibold text-ink hover:opacity-90 cursor-pointer"
+                      className="synapse-press min-h-[40px] rounded-[8px] bg-light px-3.5 text-xs font-semibold text-ink hover:opacity-90 cursor-pointer"
                     >
                       Rotate key
                     </button>
@@ -436,7 +430,7 @@ function AgentsManager() {
                         type="button"
                         onClick={() => setConfirmRevokeId(null)}
                         disabled={revokingId === agent.id}
-                        className="synapse-press rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-muted cursor-pointer"
+                        className="synapse-press min-h-[40px] rounded-[8px] border border-border px-3 text-xs font-medium text-ink hover:bg-muted cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -444,18 +438,18 @@ function AgentsManager() {
                         type="button"
                         onClick={() => void handleRevoke(agent.id)}
                         disabled={revokingId === agent.id}
-                        className="synapse-press rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-ink hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                        className="synapse-press min-h-[40px] rounded-[8px] bg-accent px-3.5 text-xs font-semibold text-ink hover:opacity-90 disabled:opacity-60 cursor-pointer"
                       >
-                        {revokingId === agent.id ? "Revoking…" : "Confirm revoke"}
+                        {revokingId === agent.id ? "Revoking…" : "Revoke key"}
                       </button>
                     </>
                   ) : (
                     <button
                       type="button"
                       onClick={() => setConfirmRevokeId(agent.id)}
-                      className="synapse-press rounded-lg border border-accent bg-accent/15 px-3 py-1.5 text-xs font-semibold text-ink hover:bg-accent cursor-pointer"
+                      className="synapse-press min-h-[40px] rounded-[8px] border border-accent bg-accent/15 px-3.5 text-xs font-semibold text-ink hover:bg-accent cursor-pointer"
                     >
-                      Revoke
+                      Revoke key
                     </button>
                   )}
                 </div>
