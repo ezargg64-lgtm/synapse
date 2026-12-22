@@ -43,6 +43,14 @@ create index if not exists notes_folder_idx on notes(folder);
 create index if not exists links_to_slug_idx on links(to_slug);
 create index if not exists activity_created_idx on activity(created_at desc);
 
--- Realtime for the dashboard feed and node glow.
-alter publication supabase_realtime add table activity;
-alter publication supabase_realtime add table notes;
+-- Lockdown: the app only reaches Postgres from the server with the service
+-- role key (lib/supabase.ts), which bypasses RLS. The browser never queries
+-- Supabase directly; the dashboard polls the app API. So enable RLS with no
+-- policies, which denies the anon and authenticated roles outright.
+alter table public.agents   enable row level security;
+alter table public.notes    enable row level security;
+alter table public.links    enable row level security;
+alter table public.activity enable row level security;
+
+revoke all on table public.agents, public.notes, public.links, public.activity
+  from anon, authenticated;
