@@ -281,7 +281,7 @@ function AgentsManager() {
                 </button>
               </div>
               <p className="font-mono text-[11px] text-light">
-                Header: x-synapse-key: &lt;key&gt;
+                Header: Authorization: Bearer &lt;key&gt; — setup snippets on the Connect page.
               </p>
             </div>
           </div>

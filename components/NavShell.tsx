@@ -9,6 +9,7 @@ const NAV_ITEMS = [
   { href: "/", label: "Brain" },
   { href: "/activity", label: "Activity" },
   { href: "/agents", label: "Agents" },
+  { href: "/connect", label: "Connect" },
 ];
 
 export default function NavShell() {

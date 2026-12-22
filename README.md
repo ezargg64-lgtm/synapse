@@ -28,8 +28,58 @@ Next.js + TypeScript on Vercel, Supabase Postgres + Realtime. No other services.
 1. Create a Supabase project, run `supabase/schema.sql`, then `supabase/seed.sql`.
 2. Copy `.env.example` to `.env.local` and fill in the values.
 3. `npm install && npm run dev`
-4. Log in as owner, create an agent key on the Agents page, point your MCP
-   client at `/api/mcp` with header `x-synapse-key: <key>`.
+4. Log in as owner, create an agent key on the Agents page, then connect your
+   MCP client using the snippets on the dashboard's Connect page (below).
+
+## Connect an agent
+
+Endpoint: `https://<your-domain>/api/mcp` — MCP over streamable HTTP,
+stateless, JSON responses. Authenticate with a per-agent key as
+`Authorization: Bearer <key>` (the legacy `x-synapse-key: <key>` header is
+accepted too). A wrong or revoked key gets 401. The dashboard Connect page
+generates these snippets with your real endpoint filled in.
+
+Claude Code:
+
+```bash
+claude mcp add --transport http synapse https://<your-domain>/api/mcp \
+  --header "Authorization: Bearer <your-agent-key>"
+```
+
+Cursor (`.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "synapse": {
+      "url": "https://<your-domain>/api/mcp",
+      "headers": { "Authorization": "Bearer <your-agent-key>" }
+    }
+  }
+}
+```
+
+Antigravity CLI:
+
+```bash
+agy mcp add --type http --header "Authorization: Bearer <your-agent-key>" \
+  synapse https://<your-domain>/api/mcp
+```
+
+Hermes (`~/.hermes/config.yaml`):
+
+```yaml
+mcp_servers:
+  synapse:
+    url: "https://<your-domain>/api/mcp"
+    headers:
+      Authorization: "Bearer ${SYNAPSE_KEY}"
+    enabled: true
+```
+
+Any other MCP client (DeepSeek harness included): streamable HTTP transport,
+the endpoint URL above, and the Bearer header. One key per agent, so every
+read and write in the activity feed is attributed.
 
 ## Disclosure
 

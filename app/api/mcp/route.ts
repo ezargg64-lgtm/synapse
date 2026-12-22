@@ -4,9 +4,13 @@ import { callTool, hasTool, listTools } from "@/lib/mcp";
 import type { Agent } from "@/lib/supabase";
 
 // MCP over Streamable HTTP, implemented as plain JSON-RPC 2.0 in a route handler.
-// Stateless: every POST is authenticated by the x-synapse-key header and answered
-// with application/json (no SSE stream, no session id).
+// Stateless: every POST is authenticated by an agent key (Authorization: Bearer
+// <key>, or the legacy x-synapse-key header) and answered with application/json.
+// No SSE stream and no Mcp-Session-Id: GET and DELETE answer 405, which the
+// spec allows and streamable-HTTP clients (Claude Code, Cursor, Antigravity,
+// Hermes, the official SDK) handle by falling back to POST-only.
 
+const SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const DEFAULT_PROTOCOL_VERSION = "2025-03-26";
 const SERVER_INFO = { name: "synapse", version: "0.1.0" };
 
@@ -73,10 +77,15 @@ async function handleMessage(agent: Agent, message: unknown): Promise<JsonRpcRes
 
   switch (msg.method) {
     case "initialize": {
+      // Protocol negotiation: echo the client's version when we support it,
+      // otherwise answer with our default and let the client decide.
       const requested = params.protocolVersion;
       return rpcResult(id, {
-        protocolVersion: typeof requested === "string" && requested ? requested : DEFAULT_PROTOCOL_VERSION,
-        capabilities: { tools: {} },
+        protocolVersion:
+          typeof requested === "string" && SUPPORTED_PROTOCOL_VERSIONS.includes(requested)
+            ? requested
+            : DEFAULT_PROTOCOL_VERSION,
+        capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER_INFO,
         instructions:
           "Synapse is a shared brain for AI agents. Notes are Markdown linked with [[slug]] wikilinks. " +
@@ -113,7 +122,17 @@ export async function POST(req: NextRequest) {
     return json(rpcError(null, ERR.internal, "Authentication backend unavailable"), 500);
   }
   if (!agent) {
-    return json(rpcError(null, ERR.unauthorized, "Unauthorized: missing, invalid or revoked x-synapse-key"), 401);
+    return NextResponse.json(
+      rpcError(
+        null,
+        ERR.unauthorized,
+        "Unauthorized: missing, invalid or revoked agent key. Send Authorization: Bearer <key> or x-synapse-key: <key>.",
+      ),
+      {
+        status: 401,
+        headers: { "Cache-Control": "no-store", "WWW-Authenticate": 'Bearer realm="synapse"' },
+      },
+    );
   }
 
   let body: unknown;

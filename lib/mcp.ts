@@ -26,10 +26,18 @@ type JsonSchema = {
   additionalProperties?: boolean;
 };
 
+type ToolAnnotations = {
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
+};
+
 type ToolDef = {
   name: string;
   description: string;
   inputSchema: JsonSchema;
+  annotations?: ToolAnnotations;
   run: (agent: Agent, args: unknown) => Promise<unknown>;
 };
 
@@ -48,6 +56,7 @@ const tools: ToolDef[] = [
       required: ["query"],
       additionalProperties: false,
     },
+    annotations: { readOnlyHint: true, openWorldHint: false },
     async run(agent, args) {
       const { query } = searchSchema.parse(args);
       const results = await searchNotes(query);
@@ -64,6 +73,7 @@ const tools: ToolDef[] = [
       required: ["slug"],
       additionalProperties: false,
     },
+    annotations: { readOnlyHint: true, openWorldHint: false },
     async run(agent, args) {
       const { slug } = slugArg.parse(args);
       const note = await readNote(slug);
@@ -88,6 +98,7 @@ const tools: ToolDef[] = [
       required: ["slug", "title", "body_md"],
       additionalProperties: false,
     },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     async run(agent, args) {
       const input = writeNoteSchema.parse(args);
       const { note, created, links } = await writeNote(agent, input);
@@ -107,6 +118,7 @@ const tools: ToolDef[] = [
       properties: { folder: { type: "string", description: "Optional folder slug to filter by." } },
       additionalProperties: false,
     },
+    annotations: { readOnlyHint: true, openWorldHint: false },
     async run(agent, args) {
       const { folder } = listNotesSchema.parse(args ?? {});
       const notes = await listNotes(folder);
@@ -118,6 +130,7 @@ const tools: ToolDef[] = [
     name: "get_graph",
     description: "Get the brain graph: nodes are notes (with incoming link counts), edges are wikilinks between existing notes.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
     async run(agent) {
       const graph = await getGraph();
       await logActivity(agent.id, "graph", null, `${graph.nodes.length} nodes, ${graph.edges.length} edges`);
@@ -134,6 +147,7 @@ const tools: ToolDef[] = [
       },
       additionalProperties: false,
     },
+    annotations: { readOnlyHint: true, openWorldHint: false },
     async run(agent, args) {
       const { limit = 20 } = recentArgs.parse(args ?? {});
       const activity = await recentActivity(limit);
@@ -145,6 +159,7 @@ const tools: ToolDef[] = [
     name: "whoami",
     description: "Return the agent identity for the key in use. Confirms the key is valid.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
     async run(agent) {
       return { agent: toPublicAgent(agent), keyValid: true };
     },
@@ -158,6 +173,7 @@ const tools: ToolDef[] = [
       required: ["slug"],
       additionalProperties: false,
     },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     async run(agent, args) {
       const { slug } = slugArg.parse(args);
       const deleted = await deleteNote(slug);
@@ -172,7 +188,12 @@ const tools: ToolDef[] = [
 const toolsByName = new Map(tools.map((t) => [t.name, t]));
 
 export function listTools() {
-  return tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+  return tools.map(({ name, description, inputSchema, annotations }) => ({
+    name,
+    description,
+    inputSchema,
+    ...(annotations ? { annotations } : {}),
+  }));
 }
 
 export function hasTool(name: string): boolean {
@@ -181,6 +202,7 @@ export function hasTool(name: string): boolean {
 
 export type ToolResult = {
   content: { type: "text"; text: string }[];
+  structuredContent?: Record<string, unknown>;
   isError?: boolean;
 };
 
@@ -190,7 +212,12 @@ export async function callTool(agent: Agent, name: string, args: unknown): Promi
   if (!tool) return toolError(`Unknown tool: ${name}`);
   try {
     const result = await tool.run(agent, args ?? {});
-    return { content: [{ type: "text", text: JSON.stringify(result) }] };
+    // Text content for every client, structuredContent for clients that parse it.
+    const structured =
+      typeof result === "object" && result !== null && !Array.isArray(result)
+        ? { structuredContent: result as Record<string, unknown> }
+        : {};
+    return { content: [{ type: "text", text: JSON.stringify(result) }], ...structured };
   } catch (err) {
     if (err instanceof z.ZodError) {
       const details = err.issues.map((i) => `${i.path.join(".") || "arguments"}: ${i.message}`).join("; ");

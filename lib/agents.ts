@@ -24,12 +24,29 @@ export function hashAgentKey(key: string): string {
 }
 
 /**
- * Resolve the calling agent from the `x-synapse-key` header.
- * Returns null for a missing, malformed, unknown or revoked key.
+ * Extract the agent key from a request. Two header styles are accepted so any
+ * MCP client can connect without custom header support:
+ *   Authorization: Bearer <key>   (Claude Code, Cursor, Antigravity, Hermes, ...)
+ *   x-synapse-key: <key>          (original Synapse header, still supported)
+ * The first candidate that looks like a Synapse key wins.
+ */
+export function extractAgentKey(req: Request): string | null {
+  const bearer = req.headers.get("authorization")?.trim().match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
+  const candidates = [req.headers.get(AGENT_KEY_HEADER)?.trim(), bearer];
+  for (const candidate of candidates) {
+    if (candidate && KEY_REGEX.test(candidate)) return candidate;
+  }
+  return null;
+}
+
+/**
+ * Resolve the calling agent from the Authorization Bearer token or the
+ * `x-synapse-key` header. Returns null for a missing, malformed, unknown or
+ * revoked key.
  */
 export async function authenticateAgent(req: Request): Promise<Agent | null> {
-  const key = req.headers.get(AGENT_KEY_HEADER)?.trim();
-  if (!key || !KEY_REGEX.test(key)) return null;
+  const key = extractAgentKey(req);
+  if (!key) return null;
 
   const { data, error } = await getSupabase()
     .from("agents")
