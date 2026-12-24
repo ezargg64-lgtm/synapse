@@ -1,19 +1,13 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { Geist, Geist_Mono } from "next/font/google";
+import { GeistSans } from "geist/font/sans";
+import { GeistMono } from "geist/font/mono";
 import MainShell from "@/components/MainShell";
 import NavShell from "@/components/NavShell";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+const geistSans = { variable: GeistSans.variable };
+const geistMono = { variable: GeistMono.variable };
 
 export const metadata: Metadata = {
   title: "Synapse",

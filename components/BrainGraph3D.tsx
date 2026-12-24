@@ -4,6 +4,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { folderColor, safeHexColor, type GraphEdge, type GraphNode } from "./types";
+import {
+  hashStr,
+  notePoint,
+  regionAnchors,
+  regionSpread,
+  sampleShell,
+  type Vec3,
+} from "@/lib/brain/shape";
 
 export type GlowTrigger = {
   id: number;
@@ -18,7 +26,6 @@ export type SynapsePerfStats = {
   framesSampled: number;
   nodeCount: number;
   edgeCount: number;
-  tier: "high" | "low";
   dpr: number;
   renderer: string;
 };
@@ -32,315 +39,247 @@ declare global {
 
 const MAX_NODES = 300;
 const GLOW_DURATION_MS = 2000;
-const PULSE_DURATION_MS = 1150;
-const CAMERA_GLIDE_MS = 760;
+const CAMERA_GLIDE_MS = 820;
+const MAX_SPARKS = 48;
 
-type NodeLayout = GraphNode & {
-  index: number;
-  radius: number;
-  x: number;
-  y: number;
-  z: number;
-};
+/* ----------------------------------------------------------------- shaders */
 
-type EdgeLayout = {
-  fromIdx: number;
-  toIdx: number;
-  fromSlug: string;
-  toSlug: string;
-  curve: THREE.QuadraticBezierCurve3;
-  samples: THREE.Vector3[];
-};
+const NOTE_VS = /* glsl */ `
+attribute vec3 aColor; attribute float aSize; attribute float aFlare;
+attribute float aDim; attribute float aPhase;
+uniform float uTime; uniform float uScale;
+varying vec3 vColor; varying float vAlpha; varying float vFlare;
+void main() {
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  float tw = 0.86 + 0.14 * sin(uTime * 1.6 + aPhase);
+  float s = aSize * (1.0 + aFlare * 2.6) * mix(1.0, 0.5, aDim) * tw;
+  gl_PointSize = clamp(s * uScale / -mv.z, 0.0, 128.0);
+  gl_Position = projectionMatrix * mv;
+  vColor = mix(aColor, vec3(1.0), clamp(aFlare * 0.6, 0.0, 0.8));
+  vAlpha = mix(1.0, 0.08, aDim);
+  vFlare = aFlare;
+}`;
 
-type ActiveGlow = {
-  colorHex: string;
-  color: THREE.Color;
-  startedAt: number;
-  sprite: THREE.Sprite;
-  ring: THREE.Mesh;
-};
+const NOTE_FS = /* glsl */ `
+varying vec3 vColor; varying float vAlpha; varying float vFlare;
+void main() {
+  float d = length(gl_PointCoord - 0.5) * 2.0;
+  if (d > 1.0) discard;
+  float core = smoothstep(0.38, 0.0, d);
+  float halo = pow(1.0 - d, 2.4) * (0.42 + vFlare * 0.9);
+  gl_FragColor = vec4(vColor * (core * 1.3 + halo), (core + halo) * vAlpha);
+}`;
 
-type TravelingPulse = {
-  edge: EdgeLayout;
-  reverse: boolean;
-  color: THREE.Color;
-  startedAt: number;
-  duration: number;
-  sprite: THREE.Sprite;
-  tail: THREE.Sprite;
-};
+const SHELL_VS = /* glsl */ `
+attribute float aShade;
+uniform float uTime; uniform float uScale; uniform float uSize; uniform float uFade;
+uniform vec3 uColA; uniform vec3 uColB;
+varying float vA; varying vec3 vC;
+void main() {
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vec3 n = normalize(normalMatrix * normal);
+  vec3 v = normalize(-mv.xyz);
+  float rim = 1.0 - abs(dot(n, v));
+  float wave = 0.5 + 0.5 * sin(position.z * 5.0 - uTime * 0.9 + position.y * 2.0);
+  vA = (0.16 + pow(rim, 2.6) * 0.62) * aShade * aShade * aShade * (0.78 + 0.44 * wave) * uFade;
+  vC = mix(uColA, uColB, clamp(position.y * 0.8 + 0.5 + position.z * 0.2, 0.0, 1.0));
+  gl_PointSize = clamp(uSize * uScale / -mv.z, 1.0, 7.0);
+  gl_Position = projectionMatrix * mv;
+}`;
 
-type CameraGlide = {
-  startTime: number;
-  duration: number;
-  fromPos: THREE.Vector3;
-  toPos: THREE.Vector3;
-  fromTarget: THREE.Vector3;
-  toTarget: THREE.Vector3;
-};
+const SHELL_FS = /* glsl */ `
+varying float vA; varying vec3 vC;
+void main() {
+  float d = length(gl_PointCoord - 0.5) * 2.0;
+  if (d > 1.0) discard;
+  gl_FragColor = vec4(vC, vA * smoothstep(1.0, 0.1, d));
+}`;
+
+const LINE_VS = /* glsl */ `
+attribute vec3 aColor; attribute float aAlpha;
+varying vec3 vColor; varying float vAlpha;
+void main() {
+  vColor = aColor; vAlpha = aAlpha;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
+const LINE_FS = /* glsl */ `
+uniform float uOpacity;
+varying vec3 vColor; varying float vAlpha;
+void main() { gl_FragColor = vec4(vColor, vAlpha * uOpacity); }`;
+
+const SPARK_VS = /* glsl */ `
+attribute vec3 aColor; attribute float aSize; attribute float aAlpha;
+uniform float uScale;
+varying vec3 vColor; varying float vAlpha;
+void main() {
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  gl_PointSize = clamp(aSize * uScale / -mv.z, 0.0, 128.0);
+  gl_Position = projectionMatrix * mv;
+  vColor = aColor; vAlpha = aAlpha;
+}`;
+
+const SPARK_FS = /* glsl */ `
+varying vec3 vColor; varying float vAlpha;
+void main() {
+  float d = length(gl_PointCoord - 0.5) * 2.0;
+  if (d > 1.0) discard;
+  float core = smoothstep(0.3, 0.0, d);
+  float halo = pow(1.0 - d, 2.0) * 0.6;
+  gl_FragColor = vec4(mix(vColor, vec3(1.0), core * 0.7) * (core + halo), (core + halo) * vAlpha);
+}`;
+
+/* --------------------------------------------------------------- utilities */
 
 function easeOutCubic(t: number): number {
   const k = 1 - Math.max(0, Math.min(1, t));
   return 1 - k * k * k;
 }
 
-function nodeRadius(linksIn: number): number {
-  return Math.min(1.45, 0.56 + Math.sqrt(Math.max(0, linksIn)) * 0.29);
-}
-
-/** Deterministic PRNG so graph layouts stay calm and reproducible across refreshes. */
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function slugHash(str: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < str.length; i += 1) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
+function pairRand(lo: number, hi: number, k: number): number {
+  let h =
+    (Math.imul(lo + 1, 0x9e3779b1) ^ Math.imul(hi + 7, 0x85ebca77) ^ Math.imul(k + 3, 0xc2b2ae3d)) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39) >>> 0;
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
 }
 
 /**
- * Deterministic 3D force-directed layout inside a calm, slightly wide
- * ellipsoidal brain silhouette. Reuses prior positions when notes update.
+ * S-shaped cubic sagging toward the brain core, so a link reads as a fibre
+ * rather than a straight wire. `(b, a, 1 - t)` is the same point.
  */
-function computeLayout3D(
-  nodes: GraphNode[],
-  edges: GraphEdge[],
-  prevPositions: Map<string, THREE.Vector3>,
-): { laidOut: NodeLayout[]; edgeLayouts: EdgeLayout[]; boundRadius: number } {
-  const count = nodes.length;
-  const spreadBase = count <= 24 ? 10.5 : Math.min(28, 9.5 + Math.sqrt(count) * 1.35);
+function nervePoint(
+  pos: Float32Array,
+  aIn: number,
+  bIn: number,
+  tIn: number,
+  out: Float32Array,
+  o: number,
+): void {
+  let a = aIn;
+  let b = bIn;
+  let t = tIn;
+  if (a > b) {
+    const tmp = a;
+    a = b;
+    b = tmp;
+    t = 1 - t;
+  }
+  const ax = pos[a * 3];
+  const ay = pos[a * 3 + 1];
+  const az = pos[a * 3 + 2];
+  const dx = pos[b * 3] - ax;
+  const dy = pos[b * 3 + 1] - ay;
+  const dz = pos[b * 3 + 2] - az;
+  const len = Math.hypot(dx, dy, dz) || 1e-6;
+  let ux = -dz;
+  let uy = 0;
+  let uz = dx;
+  if (Math.abs(dy) > 0.9 * len) {
+    ux = 0;
+    uy = dz;
+    uz = -dy;
+  }
+  const ul = Math.hypot(ux, uy, uz) || 1;
+  ux /= ul;
+  uy /= ul;
+  uz /= ul;
+  let wx = (dy * uz - dz * uy) / len;
+  let wy = (dz * ux - dx * uz) / len;
+  let wz = (dx * uy - dy * ux) / len;
+  const th = pairRand(a, b, 0) * Math.PI * 2;
+  const bend = len * (0.12 + 0.16 * pairRand(a, b, 1));
+  const ex = ux * Math.cos(th) + wx * Math.sin(th);
+  const ey = uy * Math.cos(th) + wy * Math.sin(th);
+  const ez = uz * Math.cos(th) + wz * Math.sin(th);
+  const s2 = pairRand(a, b, 2) < 0.65 ? -0.8 : 0.9;
+  const sag = 0.86;
+  const c1x = (ax + dx / 3) * sag + ex * bend;
+  const c1y = (ay + dy / 3) * sag + ey * bend;
+  const c1z = (az + dz / 3) * sag + ez * bend;
+  const c2x = (ax + (dx * 2) / 3) * sag + ex * bend * s2;
+  const c2y = (ay + (dy * 2) / 3) * sag + ey * bend * s2;
+  const c2z = (az + (dz * 2) / 3) * sag + ez * bend * s2;
+  const u = 1 - t;
+  const b0 = u * u * u;
+  const b1 = 3 * u * u * t;
+  const b2 = 3 * u * t * t;
+  const b3 = t * t * t;
+  const wob =
+    Math.sin(t * Math.PI * (3 + 2 * pairRand(a, b, 3)) + th) * Math.sin(Math.PI * t) * len * 0.035;
+  wx *= wob;
+  wy *= wob;
+  wz *= wob;
+  out[o] = b0 * ax + b1 * c1x + b2 * c2x + b3 * (ax + dx) + wx;
+  out[o + 1] = b0 * ay + b1 * c1y + b2 * c2y + b3 * (ay + dy) + wy;
+  out[o + 2] = b0 * az + b1 * c1z + b2 * c2z + b3 * (az + dz) + wz;
+}
 
-  const posX = new Float64Array(count);
-  const posY = new Float64Array(count);
-  const posZ = new Float64Array(count);
-  const velX = new Float64Array(count);
-  const velY = new Float64Array(count);
-  const velZ = new Float64Array(count);
-  const radii = new Float64Array(count);
+function noteSize(linksIn: number): number {
+  return 0.017 + Math.min(1.1, Math.sqrt(Math.max(0, linksIn)) * 0.0072);
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return [0.14, 0.7, 0.65];
+  const v = parseInt(m[1], 16);
+  return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
+}
+
+/* ------------------------------------------------------------------ layout */
+
+type Layout = {
+  nodes: GraphNode[];
+  pos: Float32Array;
+  links: Array<[number, number]>;
+  indexBySlug: Map<string, number>;
+};
+
+function buildLayout(allNodes: GraphNode[], allEdges: GraphEdge[]): Layout {
+  const sorted = [...allNodes].sort((a, b) => {
+    if (b.linksIn !== a.linksIn) return b.linksIn - a.linksIn;
+    return a.slug.localeCompare(b.slug);
+  });
+  const nodes = sorted.slice(0, MAX_NODES);
   const indexBySlug = new Map<string, number>();
+  nodes.forEach((n, i) => indexBySlug.set(n.slug, i));
 
-  for (let i = 0; i < count; i += 1) {
-    const n = nodes[i];
-    indexBySlug.set(n.slug, i);
-    radii[i] = nodeRadius(n.linksIn);
-    const prev = prevPositions.get(n.slug);
-    if (prev) {
-      posX[i] = prev.x;
-      posY[i] = prev.y;
-      posZ[i] = prev.z;
-    } else {
-      // Fibonacci sphere base with subtle ellipsoidal & folder clustering bias
-      const rng = mulberry32(slugHash(n.slug));
-      const t = (i + 0.5) / Math.max(1, count);
-      const phi = Math.acos(1 - 2 * t);
-      const theta = Math.PI * (1 + Math.sqrt(5)) * i + (rng() - 0.5) * 0.45;
-      const radialFactor = n.linksIn >= 3 ? 0.42 + rng() * 0.25 : 0.68 + rng() * 0.34;
-      const r = spreadBase * radialFactor;
+  // One anatomical anchor per folder so notes cluster like functional regions.
+  const folders = [...new Set(nodes.map((n) => n.folder))].sort();
+  const anchors = regionAnchors(folders.length);
+  const anchorByFolder = new Map<string, Vec3>();
+  folders.forEach((f, i) => anchorByFolder.set(f, anchors[i] ?? [0, 0, 0]));
 
-      posX[i] = Math.sin(phi) * Math.cos(theta) * r * 1.32;
-      posY[i] = Math.cos(phi) * r * 0.86;
-      posZ[i] = Math.sin(phi) * Math.sin(theta) * r * 0.88;
-    }
-  }
+  const perFolder = new Map<string, number>();
+  for (const n of nodes) perFolder.set(n.folder, (perFolder.get(n.folder) ?? 0) + 1);
 
-  const edgePairs: Array<[number, number]> = [];
-  for (const e of edges) {
-    const a = indexBySlug.get(e.from);
-    const b = indexBySlug.get(e.to);
-    if (a !== undefined && b !== undefined && a !== b) {
-      edgePairs.push([a, b]);
-    }
-  }
-
-  const iterations = count <= 40 ? 180 : count <= 120 ? 120 : 85;
-  const targetLen = count <= 24 ? 6.4 : 4.6;
-  const charge = count <= 24 ? 26 : 16;
-
-  for (let step = 0; step < iterations; step += 1) {
-    const alpha = Math.pow(1 - step / iterations, 1.3) * 0.42 + 0.02;
-
-    // Repulsion (pairwise O(n^2) capped at 300 nodes => fast <8ms one-shot)
-    for (let i = 0; i < count; i += 1) {
-      for (let j = i + 1; j < count; j += 1) {
-        let dx = posX[i] - posX[j];
-        let dy = posY[i] - posY[j];
-        let dz = posZ[i] - posZ[j];
-        const distSq = dx * dx + dy * dy + dz * dz + 0.08;
-        const dist = Math.sqrt(distSq);
-
-        // Charge push + collision separation
-        const minSep = radii[i] + radii[j] + (count <= 24 ? 2.6 : 1.15);
-        let force = (charge * alpha) / distSq;
-        if (dist < minSep) {
-          force += (minSep - dist) * 0.35;
-        }
-        dx /= dist;
-        dy /= dist;
-        dz /= dist;
-        velX[i] += dx * force;
-        velY[i] += dy * force;
-        velZ[i] += dz * force;
-        velX[j] -= dx * force;
-        velY[j] -= dy * force;
-        velZ[j] -= dz * force;
-      }
-    }
-
-    // Spring links
-    for (let k = 0; k < edgePairs.length; k += 1) {
-      const [a, b] = edgePairs[k];
-      const dx = posX[b] - posX[a];
-      const dy = posY[b] - posY[a];
-      const dz = posZ[b] - posZ[a];
-      const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 0.001;
-      const pull = (dist - targetLen) * 0.065 * alpha;
-      const fx = (dx / dist) * pull;
-      const fy = (dy / dist) * pull;
-      const fz = (dz / dist) * pull;
-      velX[a] += fx;
-      velY[a] += fy;
-      velZ[a] += fz;
-      velX[b] -= fx;
-      velY[b] -= fy;
-      velZ[b] -= fz;
-    }
-
-    // Gentle ellipsoidal pull keeping silhouette balanced (wider X, flatter Y/Z)
-    for (let i = 0; i < count; i += 1) {
-      velX[i] -= posX[i] * 0.018 * alpha;
-      velY[i] -= posY[i] * 0.036 * alpha;
-      velZ[i] -= posZ[i] * 0.032 * alpha;
-
-      // Damping
-      velX[i] *= 0.62;
-      velY[i] *= 0.62;
-      velZ[i] *= 0.62;
-
-      posX[i] += velX[i];
-      posY[i] += velY[i];
-      posZ[i] += velZ[i];
-    }
-  }
-
-  // Re-center centroid cleanly at origin
-  if (count > 0) {
-    let cx = 0;
-    let cy = 0;
-    let cz = 0;
-    for (let i = 0; i < count; i += 1) {
-      cx += posX[i];
-      cy += posY[i];
-      cz += posZ[i];
-    }
-    cx /= count;
-    cy /= count;
-    cz /= count;
-    for (let i = 0; i < count; i += 1) {
-      posX[i] -= cx;
-      posY[i] -= cy;
-      posZ[i] -= cz;
-    }
-  }
-
-  let maxR = 10;
-  const laidOut: NodeLayout[] = nodes.map((n, i) => {
-    const r = Math.hypot(posX[i], posY[i], posZ[i]) + radii[i];
-    if (r > maxR) maxR = r;
-    return {
-      ...n,
-      index: i,
-      radius: radii[i],
-      x: posX[i],
-      y: posY[i],
-      z: posZ[i],
-    };
+  const pos = new Float32Array(nodes.length * 3);
+  nodes.forEach((n, i) => {
+    const anchor = anchorByFolder.get(n.folder) ?? ([0, 0, 0] as Vec3);
+    const spread = regionSpread(perFolder.get(n.folder) ?? 1, folders.length);
+    pos.set(notePoint(n.slug, anchor, spread), i * 3);
   });
 
-  // Curved fiber links bowed slightly outward for organic neural look
-  const sampleCount = count <= 45 ? 10 : 6;
-  const edgeLayouts: EdgeLayout[] = [];
-  for (let k = 0; k < edgePairs.length; k += 1) {
-    const [a, b] = edgePairs[k];
-    const start = new THREE.Vector3(laidOut[a].x, laidOut[a].y, laidOut[a].z);
-    const end = new THREE.Vector3(laidOut[b].x, laidOut[b].y, laidOut[b].z);
-    const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
-    const dir = new THREE.Vector3().subVectors(end, start);
-    const dist = dir.length() || 1;
-    // Outward normal bow (deterministic per edge index)
-    const up = Math.abs(dir.y / dist) > 0.85 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
-    const perp = new THREE.Vector3().crossVectors(dir, up).normalize();
-    const bow = Math.min(2.2, dist * 0.16) * (k % 2 === 0 ? 1 : -1);
-    const ctrl = mid.clone().addScaledVector(perp, bow);
-    const radialOut = mid.lengthSq() > 0.1 ? mid.clone().normalize() : new THREE.Vector3(0, 1, 0);
-    ctrl.addScaledVector(radialOut, Math.min(1.4, dist * 0.08));
-
-    const curve = new THREE.QuadraticBezierCurve3(start, ctrl, end);
-    const samples = curve.getPoints(sampleCount);
-    edgeLayouts.push({
-      fromIdx: a,
-      toIdx: b,
-      fromSlug: laidOut[a].slug,
-      toSlug: laidOut[b].slug,
-      curve,
-      samples,
-    });
+  const links: Array<[number, number]> = [];
+  for (const e of allEdges) {
+    const a = indexBySlug.get(e.from);
+    const b = indexBySlug.get(e.to);
+    if (a !== undefined && b !== undefined && a !== b) links.push([a, b]);
   }
 
-  return { laidOut, edgeLayouts, boundRadius: maxR };
+  return { nodes, pos, links, indexBySlug };
 }
 
-/** Procedural soft radial glow texture (selective bloom without full-screen FBO cost). */
-function createGlowTexture(innerStop = "rgba(255,255,255,1)", midStop = "rgba(255,255,255,0.34)"): THREE.CanvasTexture {
-  const size = 128;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-    grad.addColorStop(0, innerStop);
-    grad.addColorStop(0.22, midStop);
-    grad.addColorStop(0.56, "rgba(255,255,255,0.08)");
-    grad.addColorStop(1, "rgba(255,255,255,0)");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
+type Spark = {
+  a: number;
+  b: number;
+  t: number;
+  dur: number;
+  delay: number;
+  rgb: [number, number, number];
+};
 
-function detectQualityTier(): "high" | "low" {
-  if (typeof window === "undefined") return "high";
-  const narrow = window.innerWidth < 640;
-  const nav = navigator as Navigator & { deviceMemory?: number };
-  const lowMem = typeof nav.deviceMemory === "number" && nav.deviceMemory <= 4;
-  const lowCpu = typeof navigator.hardwareConcurrency === "number" && navigator.hardwareConcurrency <= 4;
-  return narrow || lowMem || lowCpu ? "low" : "high";
-}
-
-function defaultOverviewPose(boundRadius: number, width: number, height: number): { pos: THREE.Vector3; target: THREE.Vector3 } {
-  const aspect = Math.max(0.45, width / Math.max(1, height));
-  const distFactor = aspect < 0.85 ? 3.85 : aspect < 1.2 ? 3.25 : 2.32;
-  const dist = Math.max(24, Math.min(78, boundRadius * distFactor));
-  // Slight right offset target on wide desktop leaves clean breathing room for the right glass drawer
-  const targetX = width >= 1024 ? boundRadius * 0.16 : 0;
-  return {
-    pos: new THREE.Vector3(targetX * 0.6, boundRadius * 0.22, dist),
-    target: new THREE.Vector3(targetX, 0, 0),
-  };
-}
+/* --------------------------------------------------------------- component */
 
 export default function BrainGraph3D({
   nodes,
@@ -364,6 +303,17 @@ export default function BrainGraph3D({
   const onSelectRef = useRef(onSelectNode);
   const onWebGLErrorRef = useRef(onWebGLError);
   const selectedSlugRef = useRef<string | null>(selectedSlug);
+  const glowQueueRef = useRef<GlowTrigger[]>([]);
+  const seenGlowIdsRef = useRef<Set<number>>(new Set());
+  const resetRef = useRef(resetSignal);
+  const apiRef = useRef<{ resetView: () => void; focusSlug: (slug: string) => void } | null>(null);
+
+  const [hovered, setHovered] = useState<{ node: GraphNode; x: number; y: number; w: number } | null>(
+    null,
+  );
+  const [ready, setReady] = useState(false);
+
+  const layout = useMemo(() => buildLayout(nodes, edges), [nodes, edges]);
 
   useEffect(() => {
     onSelectRef.current = onSelectNode;
@@ -375,79 +325,24 @@ export default function BrainGraph3D({
 
   useEffect(() => {
     selectedSlugRef.current = selectedSlug;
+    if (selectedSlug) apiRef.current?.focusSlug(selectedSlug);
   }, [selectedSlug]);
 
-  const [hoveredInfo, setHoveredInfo] = useState<{
-    node: GraphNode;
-    x: number;
-    y: number;
-    width: number;
-  } | null>(null);
-  const [webglReady, setWebglReady] = useState(false);
-
-  const { visibleNodes, visibleEdges, hiddenByFolder } = useMemo(() => {
-    const sorted = [...nodes].sort((a, b) => {
-      if (b.linksIn !== a.linksIn) return b.linksIn - a.linksIn;
-      return a.slug.localeCompare(b.slug);
-    });
-    const shown = sorted.slice(0, MAX_NODES);
-    const hidden = sorted.slice(MAX_NODES);
-    const shownSet = new Set(shown.map((n) => n.slug));
-    const filteredEdges = edges.filter((e) => shownSet.has(e.from) && shownSet.has(e.to));
-
-    const summary = new Map<string, number>();
-    for (const n of hidden) {
-      summary.set(n.folder, (summary.get(n.folder) ?? 0) + 1);
-    }
-
-    return {
-      visibleNodes: shown,
-      visibleEdges: filteredEdges,
-      hiddenByFolder: [...summary.entries()].sort((a, b) => b[1] - a[1]),
-    };
-  }, [nodes, edges]);
-
-  // Persistent refs shared across trigger / layout effects
-  const prevPositionsRef = useRef<Map<string, THREE.Vector3>>(new Map());
-  const seenTriggerIdsRef = useRef<Set<number>>(new Set());
-  const triggerQueueRef = useRef<GlowTrigger[]>([]);
-  const resetTriggerRef = useRef<number>(resetSignal);
-  const apiRef = useRef<{
-    focusSlug: (slug: string) => void;
-    resetView: () => void;
-    flushGlows: () => void;
-  } | null>(null);
-
-  // Queue incoming activity glows
   useEffect(() => {
-    if (glowTriggers.length === 0) return;
-    let added = false;
-    for (const trig of glowTriggers) {
-      if (seenTriggerIdsRef.current.has(trig.id)) continue;
-      seenTriggerIdsRef.current.add(trig.id);
-      triggerQueueRef.current.push(trig);
-      added = true;
-    }
-    if (added) {
-      apiRef.current?.flushGlows();
+    for (const t of glowTriggers) {
+      if (seenGlowIdsRef.current.has(t.id)) continue;
+      seenGlowIdsRef.current.add(t.id);
+      glowQueueRef.current.push(t);
     }
   }, [glowTriggers]);
 
-  // Camera glides smoothly when selection changes externally (e.g., mobile list tap or drawer close)
   useEffect(() => {
-    if (selectedSlug) {
-      apiRef.current?.focusSlug(selectedSlug);
-    }
-  }, [selectedSlug]);
-
-  useEffect(() => {
-    if (resetSignal !== resetTriggerRef.current) {
-      resetTriggerRef.current = resetSignal;
+    if (resetSignal !== resetRef.current) {
+      resetRef.current = resetSignal;
       apiRef.current?.resetView();
     }
   }, [resetSignal]);
 
-  // Core Three.js scene lifecycle
   useEffect(() => {
     const container = containerRef.current;
     const labelLayer = labelLayerRef.current;
@@ -465,525 +360,351 @@ export default function BrainGraph3D({
       return;
     }
 
-    const tier = detectQualityTier();
-    const maxDpr = tier === "high" ? 2 : 1.5;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const maxDpr = Math.min(window.devicePixelRatio || 1, 2);
     let width = Math.max(240, container.clientWidth || 640);
     let height = Math.max(280, container.clientHeight || 480);
-    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
 
-    renderer.setPixelRatio(dpr);
+    renderer.setPixelRatio(maxDpr);
     renderer.setSize(width, height, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.12;
     renderer.domElement.className = "block h-full w-full touch-none outline-none";
-    renderer.domElement.setAttribute("aria-label", "Synapse 3D brain graph");
     renderer.domElement.setAttribute("role", "img");
-
+    renderer.domElement.setAttribute("aria-label", "Synapse 3D holographic brain graph");
     container.appendChild(renderer.domElement);
-    const readyTimer = window.setTimeout(() => setWebglReady(true), 0);
 
-    // Reduced motion preference tracking
-    const mqReduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let reducedMotion = mqReduced.matches;
-    const onReducedChange = (e: MediaQueryListEvent) => {
-      reducedMotion = e.matches;
-      if (reducedMotion) {
-        controls.autoRotate = false;
-        glide = null;
-      }
-    };
-    mqReduced.addEventListener("change", onReducedChange);
-
-    // Scene & fog
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x061010, 0.011);
+    const camera = new THREE.PerspectiveCamera(42, width / height, 0.05, 100);
 
-    const camera = new THREE.PerspectiveCamera(44, width / height, 0.5, 220);
-
-    // Layout computation
-    const { laidOut, edgeLayouts, boundRadius } = computeLayout3D(
-      visibleNodes,
-      visibleEdges,
-      prevPositionsRef.current,
-    );
-    prevPositionsRef.current = new Map(laidOut.map((n) => [n.slug, new THREE.Vector3(n.x, n.y, n.z)]));
-    const nodeBySlug = new Map(laidOut.map((n) => [n.slug, n]));
-
-    // Initial camera pose
-    const overview = defaultOverviewPose(boundRadius, width, height);
-    camera.position.copy(overview.pos);
+    const homePos = () => new THREE.Vector3(1.55, 0.72, 3.05);
+    const homeTarget = () => new THREE.Vector3(0, -0.02, 0);
+    camera.position.copy(homePos());
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.065;
+    controls.dampingFactor = 0.075;
     controls.enablePan = false;
-    controls.minDistance = Math.max(9, boundRadius * 0.65);
-    controls.maxDistance = Math.max(58, boundRadius * 4.4);
-    controls.minPolarAngle = 0.32;
-    controls.maxPolarAngle = Math.PI - 0.32;
-    controls.target.copy(overview.target);
-    controls.autoRotate = false;
-    controls.update();
+    controls.minDistance = 1.5;
+    controls.maxDistance = 7.5;
+    controls.rotateSpeed = 0.72;
+    controls.zoomSpeed = 0.7;
+    controls.target.copy(homeTarget());
+    controls.autoRotate = !reducedMotion;
+    controls.autoRotateSpeed = 0.52;
 
-    // Lighting — calm observatory studio rig
-    const hemi = new THREE.HemisphereLight(0xa3e4dd, 0x071413, 0.95);
-    scene.add(hemi);
+    const world = new THREE.Group();
+    scene.add(world);
 
-    const keyLight = new THREE.DirectionalLight(0xe0f8f5, 1.45);
-    keyLight.position.set(18, 22, 26);
-    scene.add(keyLight);
+    const attr = (arr: Float32Array, size: number, dynamic = true): THREE.BufferAttribute => {
+      const a = new THREE.BufferAttribute(arr, size);
+      if (dynamic) a.setUsage(THREE.DynamicDrawUsage);
+      return a;
+    };
 
-    const rimLight = new THREE.DirectionalLight(0x24b3a7, 1.0);
-    rimLight.position.set(-24, -12, -18);
-    scene.add(rimLight);
+    /* ------------------------------------------------------------ the shell */
 
-    const warmAccentLight = new THREE.PointLight(0xf2aa31, 0.9, 80, 1.6);
-    warmAccentLight.position.set(12, 8, 16);
-    scene.add(warmAccentLight);
+    const small = width < 700;
+    const shell = sampleShell(small ? 16000 : 30000);
+    const shellGeo = new THREE.BufferGeometry();
+    shellGeo.setAttribute("position", attr(shell.pos.subarray(0, shell.count * 3), 3, false));
+    shellGeo.setAttribute("normal", attr(shell.nrm.subarray(0, shell.count * 3), 3, false));
+    shellGeo.setAttribute("aShade", attr(shell.shade.subarray(0, shell.count), 1, false));
 
-    // Subtle atmospheric world group (for calm idle rotation + breathing)
-    const worldGroup = new THREE.Group();
-    scene.add(worldGroup);
-
-    // Soft dust motes for quiet spatial depth
-    const moteCount = tier === "high" ? 96 : 42;
-    const motePositions = new Float32Array(moteCount * 3);
-    const moteRng = mulberry32(9901);
-    for (let i = 0; i < moteCount; i += 1) {
-      const r = boundRadius * (1.15 + moteRng() * 1.4);
-      const t = moteRng() * Math.PI * 2;
-      const p = Math.acos(2 * moteRng() - 1);
-      motePositions[i * 3] = Math.sin(p) * Math.cos(t) * r;
-      motePositions[i * 3 + 1] = Math.cos(p) * r * 0.72;
-      motePositions[i * 3 + 2] = Math.sin(p) * Math.sin(t) * r;
-    }
-    const moteGeo = new THREE.BufferGeometry();
-    moteGeo.setAttribute("position", new THREE.BufferAttribute(motePositions, 3));
-    const glowTex = createGlowTexture("rgba(255,255,255,1)", "rgba(255,255,255,0.38)");
-    const softHaloTex = createGlowTexture("rgba(255,255,255,0.92)", "rgba(255,255,255,0.28)");
-    const moteMat = new THREE.PointsMaterial({
-      color: 0x7cb3ae,
-      size: 0.42,
-      map: softHaloTex,
+    const shellMat = new THREE.ShaderMaterial({
+      vertexShader: SHELL_VS,
+      fragmentShader: SHELL_FS,
+      uniforms: {
+        uTime: { value: 0 },
+        uScale: { value: 400 },
+        uSize: { value: 0.0085 },
+        uFade: { value: 1 },
+        uColA: { value: new THREE.Vector3(0.14, 0.7, 0.65) },
+        uColB: { value: new THREE.Vector3(0.5, 0.92, 0.9) },
+      },
       transparent: true,
-      opacity: 0.34,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    const motes = new THREE.Points(moteGeo, moteMat);
-    worldGroup.add(motes);
+    const shellPts = new THREE.Points(shellGeo, shellMat);
+    shellPts.frustumCulled = false;
+    shellPts.renderOrder = 0;
+    world.add(shellPts);
 
-    // Instanced mineral-glass nodes
-    const nodeCount = laidOut.length;
-    const coreSegs = tier === "high" ? 20 : 12;
-    const coreGeo = new THREE.SphereGeometry(1, coreSegs, Math.round(coreSegs * 0.75));
-    const coreMat =
-      tier === "high"
-        ? new THREE.MeshPhysicalMaterial({
-            color: 0xffffff,
-            roughness: 0.24,
-            metalness: 0.08,
-            clearcoat: 0.75,
-            clearcoatRoughness: 0.18,
-            emissive: new THREE.Color(0x0b3633),
-            emissiveIntensity: 0.45,
-          })
-        : new THREE.MeshStandardMaterial({
-            color: 0xffffff,
-            roughness: 0.3,
-            metalness: 0.1,
-            emissive: new THREE.Color(0x0d3d39),
-            emissiveIntensity: 0.5,
-          });
+    /* ------------------------------------------------------------ the notes */
 
-    const coreInst = new THREE.InstancedMesh(coreGeo, coreMat, Math.max(1, nodeCount));
-    coreInst.count = nodeCount;
+    const n = layout.nodes.length;
+    const posArr = layout.pos;
+    const colArr = new Float32Array(n * 3);
+    const sizeArr = new Float32Array(n);
+    const flareArr = new Float32Array(n);
+    const dimArr = new Float32Array(n);
+    const phaseArr = new Float32Array(n);
+    const baseRgb: Array<[number, number, number]> = [];
 
-    const shellGeo = new THREE.SphereGeometry(1.32, tier === "high" ? 16 : 10, tier === "high" ? 12 : 8);
-    const shellMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
+    layout.nodes.forEach((node, i) => {
+      const rgb = hexToRgb(folderColor(node.folder));
+      baseRgb.push(rgb);
+      colArr.set(rgb, i * 3);
+      sizeArr[i] = noteSize(node.linksIn);
+      phaseArr[i] = (hashStr(node.slug) % 6283) / 1000;
+    });
+
+    const noteGeo = new THREE.BufferGeometry();
+    noteGeo.setAttribute("position", attr(posArr, 3, false));
+    noteGeo.setAttribute("aColor", attr(colArr, 3));
+    noteGeo.setAttribute("aSize", attr(sizeArr, 1, false));
+    noteGeo.setAttribute("aFlare", attr(flareArr, 1));
+    noteGeo.setAttribute("aDim", attr(dimArr, 1));
+    noteGeo.setAttribute("aPhase", attr(phaseArr, 1, false));
+
+    const noteMat = new THREE.ShaderMaterial({
+      vertexShader: NOTE_VS,
+      fragmentShader: NOTE_FS,
+      uniforms: { uTime: { value: 0 }, uScale: { value: 400 } },
       transparent: true,
-      opacity: 0.16,
-      blending: THREE.AdditiveBlending,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
     });
-    const shellInst = new THREE.InstancedMesh(shellGeo, shellMat, Math.max(1, nodeCount));
-    shellInst.count = nodeCount;
+    const notePts = new THREE.Points(noteGeo, noteMat);
+    notePts.frustumCulled = false;
+    notePts.renderOrder = 3;
+    world.add(notePts);
 
-    const baseColors: THREE.Color[] = laidOut.map((n) => new THREE.Color(folderColor(n.folder)));
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < nodeCount; i += 1) {
-      const n = laidOut[i];
-      dummy.position.set(n.x, n.y, n.z);
-      dummy.scale.setScalar(n.radius);
-      dummy.updateMatrix();
-      coreInst.setMatrixAt(i, dummy.matrix);
-      coreInst.setColorAt(i, baseColors[i]);
-      shellInst.setMatrixAt(i, dummy.matrix);
-      shellInst.setColorAt(i, baseColors[i]);
-    }
-    coreInst.instanceMatrix.needsUpdate = true;
-    shellInst.instanceMatrix.needsUpdate = true;
-    if (coreInst.instanceColor) coreInst.instanceColor.needsUpdate = true;
-    if (shellInst.instanceColor) shellInst.instanceColor.needsUpdate = true;
-    worldGroup.add(coreInst);
-    worldGroup.add(shellInst);
+    /* ----------------------------------------------------------- the nerves */
 
-    // Batched curved fiber wikilinks (single draw call!)
-    const segCount = edgeLayouts.reduce((sum, e) => sum + (e.samples.length - 1), 0);
-    const edgePosArr = new Float32Array(Math.max(1, segCount * 2 * 3));
-    const edgeColArr = new Float32Array(Math.max(1, segCount * 2 * 3));
-    const baseFiber = new THREE.Color(0x5d9691);
-    const dimFiber = new THREE.Color(0x162d2b);
-    const hiFiber = new THREE.Color(0x24b3a7);
-    const amberFiber = new THREE.Color(0xf2aa31);
-
-    let cursor = 0;
-    const edgeRanges: Array<{ startVert: number; vertCount: number }> = [];
-    for (const e of edgeLayouts) {
-      const startVert = cursor / 3;
-      for (let s = 0; s < e.samples.length - 1; s += 1) {
-        const p0 = e.samples[s];
-        const p1 = e.samples[s + 1];
-        edgePosArr[cursor] = p0.x;
-        edgePosArr[cursor + 1] = p0.y;
-        edgePosArr[cursor + 2] = p0.z;
-        edgeColArr[cursor] = baseFiber.r * 0.58;
-        edgeColArr[cursor + 1] = baseFiber.g * 0.58;
-        edgeColArr[cursor + 2] = baseFiber.b * 0.58;
-        cursor += 3;
-
-        edgePosArr[cursor] = p1.x;
-        edgePosArr[cursor + 1] = p1.y;
-        edgePosArr[cursor + 2] = p1.z;
-        edgeColArr[cursor] = baseFiber.r * 0.58;
-        edgeColArr[cursor + 1] = baseFiber.g * 0.58;
-        edgeColArr[cursor + 2] = baseFiber.b * 0.58;
-        cursor += 3;
-      }
-      edgeRanges.push({ startVert, vertCount: cursor / 3 - startVert });
-    }
-
-    const edgeGeo = new THREE.BufferGeometry();
-    edgeGeo.setAttribute("position", new THREE.BufferAttribute(edgePosArr, 3));
-    const edgeColorAttr = new THREE.BufferAttribute(edgeColArr, 3);
-    edgeGeo.setAttribute("color", edgeColorAttr);
-    const edgeMat = new THREE.LineBasicMaterial({
-      vertexColors: true,
+    const segs = Math.max(6, Math.min(18, Math.floor(60000 / Math.max(1, layout.links.length))));
+    const verts = Math.max(1, layout.links.length * segs * 2);
+    const linkGeo = new THREE.BufferGeometry();
+    linkGeo.setAttribute("position", attr(new Float32Array(verts * 3), 3));
+    linkGeo.setAttribute("aColor", attr(new Float32Array(verts * 3), 3));
+    linkGeo.setAttribute("aAlpha", attr(new Float32Array(verts), 1));
+    const linkMat = new THREE.ShaderMaterial({
+      vertexShader: LINE_VS,
+      fragmentShader: LINE_FS,
+      uniforms: { uOpacity: { value: 0.42 } },
       transparent: true,
-      opacity: 0.78,
-      blending: THREE.AdditiveBlending,
       depthWrite: false,
-    });
-    const edgeLines = new THREE.LineSegments(edgeGeo, edgeMat);
-    worldGroup.add(edgeLines);
-
-    // Subtle selection / hover bloom sprite (reused)
-    const focusHaloMat = new THREE.SpriteMaterial({
-      map: softHaloTex,
-      color: 0xf2aa31,
-      transparent: true,
-      opacity: 0,
       blending: THREE.AdditiveBlending,
-      depthWrite: false,
     });
-    const focusHalo = new THREE.Sprite(focusHaloMat);
-    worldGroup.add(focusHalo);
+    const linkObj = new THREE.LineSegments(linkGeo, linkMat);
+    linkObj.frustumCulled = false;
+    linkObj.renderOrder = 1;
+    world.add(linkObj);
 
-    // Active glow & pulse pools
-    const effectsGroup = new THREE.Group();
-    worldGroup.add(effectsGroup);
-    const ringGeo = new THREE.RingGeometry(1.12, 1.26, 36);
-    const activeGlows = new Map<string, ActiveGlow>();
-    const travelingPulses: TravelingPulse[] = [];
-
-    // Adjacency lookup for fast hover highlighting & traveling pulse spawning
-    const edgesBySlug = new Map<string, EdgeLayout[]>();
-    const neighborsBySlug = new Map<string, Set<string>>();
-    for (const e of edgeLayouts) {
-      if (!edgesBySlug.has(e.fromSlug)) edgesBySlug.set(e.fromSlug, []);
-      if (!edgesBySlug.has(e.toSlug)) edgesBySlug.set(e.toSlug, []);
-      edgesBySlug.get(e.fromSlug)!.push(e);
-      edgesBySlug.get(e.toSlug)!.push(e);
-
-      if (!neighborsBySlug.has(e.fromSlug)) neighborsBySlug.set(e.fromSlug, new Set());
-      if (!neighborsBySlug.has(e.toSlug)) neighborsBySlug.set(e.toSlug, new Set());
-      neighborsBySlug.get(e.fromSlug)!.add(e.toSlug);
-      neighborsBySlug.get(e.toSlug)!.add(e.fromSlug);
-    }
-
-    // Create pooled DOM label elements for top hubs + active/selected/hovered nodes
-    labelLayer.innerHTML = "";
-    const labelEls = laidOut.map((n) => {
-      const el = document.createElement("div");
-      el.className =
-        "pointer-events-none absolute left-0 top-0 max-w-[170px] truncate rounded-full px-2 py-0.5 text-[11px] font-medium tracking-tight text-white will-change-transform transition-opacity duration-200";
-      el.style.opacity = "0";
-      el.style.background = "rgba(5, 16, 15, 0.72)";
-      el.style.border = "1px solid rgba(124, 179, 174, 0.28)";
-      el.style.textShadow = "0 1px 6px rgba(0, 0, 0, 0.7)";
-      el.textContent = n.title;
-      labelLayer.appendChild(el);
-      return el;
-    });
-
-    // Interaction state
-    let hoveredIdx: number | null = null;
-    let userHasInteracted = false;
-    let idleYaw = 0;
-    let glide: CameraGlide | null = null;
-    let pointerDownPos: { x: number; y: number } | null = null;
-    let lastFrameTime = performance.now();
-    const frameTimes: number[] = [];
-    let rafId: number | null = null;
-    let disposed = false;
-
-    const spawnGlow = (slug: string, hexColor: string, now: number) => {
-      const node = nodeBySlug.get(slug);
-      if (!node) return;
-      const safe = safeHexColor(hexColor, "#F2AA31");
-      const col = new THREE.Color(safe);
-
-      const existing = activeGlows.get(slug);
-      if (existing) {
-        existing.colorHex = safe;
-        existing.color.copy(col);
-        existing.startedAt = now;
-        (existing.sprite.material as THREE.SpriteMaterial).color.copy(col);
-        (existing.ring.material as THREE.MeshBasicMaterial).color.copy(col);
-      } else {
-        const spMat = new THREE.SpriteMaterial({
-          map: glowTex,
-          color: col,
-          transparent: true,
-          opacity: 0.9,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        });
-        const sprite = new THREE.Sprite(spMat);
-        sprite.position.set(node.x, node.y, node.z);
-        sprite.scale.setScalar(node.radius * 5.2);
-        effectsGroup.add(sprite);
-
-        const rMat = new THREE.MeshBasicMaterial({
-          color: col,
-          side: THREE.DoubleSide,
-          transparent: true,
-          opacity: 0.85,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        });
-        const ring = new THREE.Mesh(ringGeo, rMat);
-        ring.position.set(node.x, node.y, node.z);
-        ring.scale.setScalar(node.radius);
-        effectsGroup.add(ring);
-
-        activeGlows.set(slug, { colorHex: safe, color: col, startedAt: now, sprite, ring });
-      }
-
-      // Spawn traveling light pulses along connected wikilinks (skip under reduced motion)
-      if (!reducedMotion) {
-        const incident = edgesBySlug.get(slug) ?? [];
-        const maxPulses = Math.min(incident.length, 10);
-        for (let i = 0; i < maxPulses; i += 1) {
-          if (travelingPulses.length > 48) break;
-          const e = incident[i];
-          const pMat = new THREE.SpriteMaterial({
-            map: glowTex,
-            color: col.clone().lerp(new THREE.Color(0xffffff), 0.35),
-            transparent: true,
-            opacity: 0.95,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          });
-          const sp = new THREE.Sprite(pMat);
-          sp.scale.setScalar(1.35);
-          effectsGroup.add(sp);
-
-          const tMat = new THREE.SpriteMaterial({
-            map: softHaloTex,
-            color: col,
-            transparent: true,
-            opacity: 0.72,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          });
-          const tail = new THREE.Sprite(tMat);
-          tail.scale.setScalar(2.4);
-          effectsGroup.add(tail);
-
-          travelingPulses.push({
-            edge: e,
-            reverse: e.toSlug === slug,
-            color: col.clone(),
-            startedAt: now + i * 40,
-            duration: PULSE_DURATION_MS + (i % 3) * 80,
-            sprite: sp,
-            tail,
-          });
+    const fillNerves = () => {
+      const P = linkGeo.getAttribute("position") as THREE.BufferAttribute;
+      const A = linkGeo.getAttribute("aAlpha") as THREE.BufferAttribute;
+      const C = linkGeo.getAttribute("aColor") as THREE.BufferAttribute;
+      const pa = P.array as Float32Array;
+      const aa = A.array as Float32Array;
+      const ca = C.array as Float32Array;
+      const pt = new Float32Array(3 * (segs + 1));
+      for (let i = 0; i < layout.links.length; i++) {
+        const [a, b] = layout.links[i];
+        for (let k = 0; k <= segs; k++) nervePoint(posArr, a, b, k / segs, pt, k * 3);
+        for (let k = 0; k < segs; k++) {
+          const v = (i * segs + k) * 2;
+          pa.set(pt.subarray(k * 3, k * 3 + 6), v * 3);
+          const t0 = k / segs;
+          const t1 = (k + 1) / segs;
+          aa[v] = 0.35 + 0.65 * Math.sin(Math.PI * t0);
+          aa[v + 1] = 0.35 + 0.65 * Math.sin(Math.PI * t1);
+          for (let e = 0; e < 2; e++) {
+            const t = e === 0 ? t0 : t1;
+            for (let q = 0; q < 3; q++) {
+              ca[(v + e) * 3 + q] = colArr[a * 3 + q] * (1 - t) + colArr[b * 3 + q] * t;
+            }
+          }
         }
       }
+      P.needsUpdate = true;
+      A.needsUpdate = true;
+      C.needsUpdate = true;
+    };
+    fillNerves();
+
+    /* ----------------------------------------------------------- the sparks */
+
+    const sparkGeo = new THREE.BufferGeometry();
+    const sparkPos = new Float32Array(MAX_SPARKS * 3);
+    const sparkCol = new Float32Array(MAX_SPARKS * 3);
+    const sparkSize = new Float32Array(MAX_SPARKS);
+    const sparkAlpha = new Float32Array(MAX_SPARKS);
+    sparkGeo.setAttribute("position", attr(sparkPos, 3));
+    sparkGeo.setAttribute("aColor", attr(sparkCol, 3));
+    sparkGeo.setAttribute("aSize", attr(sparkSize, 1));
+    sparkGeo.setAttribute("aAlpha", attr(sparkAlpha, 1));
+    sparkGeo.setDrawRange(0, 0);
+    const sparkMat = new THREE.ShaderMaterial({
+      vertexShader: SPARK_VS,
+      fragmentShader: SPARK_FS,
+      uniforms: { uScale: { value: 400 } },
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const sparkPts = new THREE.Points(sparkGeo, sparkMat);
+    sparkPts.frustumCulled = false;
+    sparkPts.renderOrder = 5;
+    world.add(sparkPts);
+
+    const sparks: Spark[] = [];
+    const adjacency = new Map<number, number[]>();
+    for (const [a, b] of layout.links) {
+      if (!adjacency.has(a)) adjacency.set(a, []);
+      if (!adjacency.has(b)) adjacency.set(b, []);
+      adjacency.get(a)!.push(b);
+      adjacency.get(b)!.push(a);
+    }
+
+    const spawnSpark = (idx: number, rgb: [number, number, number], now: number) => {
+      if (reducedMotion) return;
+      const nb = adjacency.get(idx);
+      if (!nb || nb.length === 0) return;
+      if (sparks.length >= MAX_SPARKS) sparks.shift();
+      sparks.push({
+        a: idx,
+        b: nb[Math.floor(Math.random() * nb.length)],
+        t: 0,
+        dur: 0.75 + Math.random() * 0.6,
+        delay: now + Math.random() * 220,
+        rgb,
+      });
     };
 
-    const flushGlows = () => {
-      if (triggerQueueRef.current.length === 0) return;
-      const now = performance.now();
-      while (triggerQueueRef.current.length > 0) {
-        const item = triggerQueueRef.current.shift()!;
-        spawnGlow(item.slug, item.color, now);
-      }
-    };
+    const activeGlows = new Map<number, { color: THREE.Color; startedAt: number }>();
 
-    const startGlide = (toPos: THREE.Vector3, toTarget: THREE.Vector3, duration = CAMERA_GLIDE_MS) => {
+    /* ------------------------------------------------------- framing + API */
+
+    const applyScale = () => {
+      const dpr = renderer.getPixelRatio();
+      const scale = (height * dpr) / (2 * Math.tan((camera.fov * Math.PI) / 360));
+      noteMat.uniforms.uScale.value = scale;
+      shellMat.uniforms.uScale.value = scale;
+      sparkMat.uniforms.uScale.value = scale;
+    };
+    applyScale();
+
+    let glide: {
+      from: THREE.Vector3;
+      to: THREE.Vector3;
+      fromT: THREE.Vector3;
+      toT: THREE.Vector3;
+      start: number;
+    } | null = null;
+
+    const glideTo = (pos: THREE.Vector3, target: THREE.Vector3) => {
       if (reducedMotion) {
-        glide = null;
-        camera.position.copy(toPos);
-        controls.target.copy(toTarget);
-        controls.update();
+        camera.position.copy(pos);
+        controls.target.copy(target);
         return;
       }
       glide = {
-        startTime: performance.now(),
-        duration,
-        fromPos: camera.position.clone(),
-        toPos: toPos.clone(),
-        fromTarget: controls.target.clone(),
-        toTarget: toTarget.clone(),
+        from: camera.position.clone(),
+        to: pos,
+        fromT: controls.target.clone(),
+        toT: target,
+        start: performance.now(),
       };
     };
 
-    const focusSlug = (slug: string) => {
-      const node = nodeBySlug.get(slug);
-      if (!node) return;
-      userHasInteracted = true;
-      const nodeWorld = new THREE.Vector3(node.x, node.y, node.z);
-      if (Math.abs(idleYaw) > 0.0001) {
-        nodeWorld.applyAxisAngle(new THREE.Vector3(0, 1, 0), idleYaw);
+    apiRef.current = {
+      resetView: () => glideTo(homePos(), homeTarget()),
+      focusSlug: (slug: string) => {
+        const idx = layout.indexBySlug.get(slug);
+        if (idx === undefined) return;
+        const target = new THREE.Vector3(posArr[idx * 3], posArr[idx * 3 + 1], posArr[idx * 3 + 2]);
+        const dir = camera.position.clone().sub(controls.target).normalize();
+        const pos = target.clone().addScaledVector(dir, 1.75);
+        glideTo(pos, target);
+        spawnSpark(idx, baseRgb[idx], performance.now());
+        spawnSpark(idx, baseRgb[idx], performance.now());
+      },
+    };
+
+    /* -------------------------------------------------------- picking + input */
+
+    const raycaster = new THREE.Raycaster();
+    raycaster.params.Points = { threshold: 0.05 };
+    const ndc = new THREE.Vector2();
+    let hoveredIdx = -1;
+    let downPos: { x: number; y: number } | null = null;
+
+    const pick = (clientX: number, clientY: number): number => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return -1;
+      ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObject(notePts, false);
+      if (hits.length > 0 && typeof hits[0].index === "number") return hits[0].index;
+      return -1;
+    };
+
+    const onMove = (e: PointerEvent) => {
+      const idx = pick(e.clientX, e.clientY);
+      hoveredIdx = idx;
+      renderer.domElement.style.cursor = idx >= 0 ? "pointer" : "grab";
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (idx >= 0) {
+        setHovered({
+          node: layout.nodes[idx],
+          x: e.clientX - rect.left,
+          y: e.clientY - rect.top,
+          w: rect.width,
+        });
+      } else {
+        setHovered((cur) => (cur ? null : cur));
       }
-      const dir = camera.position.clone().sub(controls.target).normalize();
-      if (dir.lengthSq() < 0.01) dir.set(0, 0.15, 1).normalize();
-      const focusDist = Math.max(10.5, node.radius * 9.5);
-      // Slight lateral offset on wide screens so the note drawer doesn't cover the focused node
-      const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), dir).normalize();
-      const targetOffset = width >= 1024 ? right.multiplyScalar(-1.6) : new THREE.Vector3();
-      const toTarget = nodeWorld.clone().add(targetOffset);
-      const toPos = toTarget.clone().addScaledVector(dir, focusDist);
-      startGlide(toPos, toTarget, CAMERA_GLIDE_MS);
     };
 
-    const resetView = () => {
-      const pose = defaultOverviewPose(boundRadius, width, height);
-      startGlide(pose.pos, pose.target, CAMERA_GLIDE_MS);
+    const onDown = (e: PointerEvent) => {
+      downPos = { x: e.clientX, y: e.clientY };
     };
 
-    apiRef.current = { focusSlug, resetView, flushGlows };
+    const onUp = (e: PointerEvent) => {
+      if (!downPos) return;
+      const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+      downPos = null;
+      if (moved > 6) return;
+      const idx = pick(e.clientX, e.clientY);
+      if (idx >= 0) {
+        onSelectRef.current(layout.nodes[idx]);
+        apiRef.current?.focusSlug(layout.nodes[idx].slug);
+      }
+    };
 
-    // Apply any glows queued before mount completed
-    flushGlows();
+    const onLeave = () => {
+      hoveredIdx = -1;
+      downPos = null;
+      setHovered(null);
+      renderer.domElement.style.cursor = "grab";
+    };
 
-    // If a node is already selected on initial render, frame it
-    if (selectedSlugRef.current) {
-      focusSlug(selectedSlugRef.current);
-    }
-
-    // Stop auto-orbit & cancel glides immediately when user grabs controls
     const onControlStart = () => {
-      userHasInteracted = true;
       glide = null;
     };
     controls.addEventListener("start", onControlStart);
 
-    // Raycaster for crisp hover & click
-    const raycaster = new THREE.Raycaster();
-    const pointerNdc = new THREE.Vector2();
-
-    const hitTestNode = (clientX: number, clientY: number): number | null => {
-      const rect = renderer.domElement.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return null;
-      pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-      pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(pointerNdc, camera);
-      const hits = raycaster.intersectObject(coreInst, false);
-      if (hits.length > 0 && typeof hits[0].instanceId === "number") {
-        return hits[0].instanceId;
-      }
-      // Generous fallback pick for mobile touch accuracy
-      const shellHits = raycaster.intersectObject(shellInst, false);
-      if (shellHits.length > 0 && typeof shellHits[0].instanceId === "number") {
-        return shellHits[0].instanceId;
-      }
-      return null;
-    };
-
-    const onPointerDown = (e: PointerEvent) => {
-      pointerDownPos = { x: e.clientX, y: e.clientY };
-    };
-
-    const onPointerMove = (e: PointerEvent) => {
-      if (pointerDownPos) {
-        if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 5) {
-          userHasInteracted = true;
-        }
-      }
-      const hit = hitTestNode(e.clientX, e.clientY);
-      hoveredIdx = hit;
-      renderer.domElement.style.cursor = hit !== null ? "pointer" : "grab";
-      const rect = renderer.domElement.getBoundingClientRect();
-      if (hit !== null && laidOut[hit]) {
-        setHoveredInfo({
-          node: laidOut[hit],
-          x: e.clientX - rect.left,
-          y: e.clientY - rect.top,
-          width: rect.width,
-        });
-      } else {
-        setHoveredInfo((cur) => (cur ? null : cur));
-      }
-    };
-
-    const onPointerUp = (e: PointerEvent) => {
-      if (!pointerDownPos) return;
-      const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-      pointerDownPos = null;
-      if (moved > 6) return;
-
-      const hit = hitTestNode(e.clientX, e.clientY);
-      if (hit !== null && laidOut[hit]) {
-        const picked = laidOut[hit];
-        spawnGlow(picked.slug, "#F2AA31", performance.now());
-        onSelectRef.current(picked);
-        focusSlug(picked.slug);
-      }
-    };
-
-    const onPointerLeave = () => {
-      hoveredIdx = null;
-      pointerDownPos = null;
-      setHoveredInfo(null);
-      renderer.domElement.style.cursor = "grab";
-    };
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) {
-        return;
-      }
-      if (e.key === "r" || e.key === "R") {
-        resetView();
-      } else if (e.key === "Escape") {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT")) return;
+      if (e.key === "r" || e.key === "R") apiRef.current?.resetView();
+      if (e.key === "Escape") {
         onSelectRef.current(null);
-        resetView();
+        apiRef.current?.resetView();
       }
     };
 
-    renderer.domElement.addEventListener("pointerdown", onPointerDown);
-    renderer.domElement.addEventListener("pointermove", onPointerMove);
-    renderer.domElement.addEventListener("pointerup", onPointerUp);
-    renderer.domElement.addEventListener("pointerleave", onPointerLeave);
-    window.addEventListener("keydown", onKeyDown);
+    renderer.domElement.addEventListener("pointermove", onMove);
+    renderer.domElement.addEventListener("pointerdown", onDown);
+    renderer.domElement.addEventListener("pointerup", onUp);
+    renderer.domElement.addEventListener("pointerleave", onLeave);
+    window.addEventListener("keydown", onKey);
 
-    // ResizeObserver
     const ro = new ResizeObserver(() => {
       const rect = container.getBoundingClientRect();
       width = Math.max(240, rect.width);
@@ -992,401 +713,348 @@ export default function BrainGraph3D({
       camera.updateProjectionMatrix();
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
       renderer.setSize(width, height, false);
+      applyScale();
     });
     ro.observe(container);
 
-    // Reusable scratch vectors for zero-GC animation loop
-    const tmpColor = new THREE.Color();
-    const whiteColor = new THREE.Color(0xffffff);
+    /* ------------------------------------------------------ label elements */
+
+    const labelEls: HTMLDivElement[] = layout.nodes.map((node) => {
+      const el = document.createElement("div");
+      el.className = "brain-label";
+      el.style.setProperty("--c", folderColor(node.folder));
+      el.textContent = node.title;
+      labelLayer.appendChild(el);
+      return el;
+    });
+
+    /* ------------------------------------------------------------- the loop */
+
+    let raf = 0;
+    let last = performance.now();
+    let time = 0;
+    let idleYaw = 0;
+    const frameTimes: number[] = [];
     const tmpVec = new THREE.Vector3();
     const labelRects: Array<{ l: number; t: number; r: number; b: number }> = [];
+    const scratch = new Float32Array(3 * (segs + 1));
 
-    const updateFrame = (now: number) => {
-      const dtMs = Math.min(100, Math.max(1, now - lastFrameTime));
-      lastFrameTime = now;
+    const update = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      time += dt;
 
-      frameTimes.push(dtMs);
+      frameTimes.push(dt * 1000);
       if (frameTimes.length > 90) frameTimes.shift();
-      if (frameTimes.length >= 5 && frameTimes.length % 5 === 0) {
+      if (frameTimes.length >= 20 && frameTimes.length % 10 === 0) {
         const avg = frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length;
         const sorted = [...frameTimes].sort((a, b) => a - b);
         const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
         const gl = renderer.getContext();
         const dbg = gl.getExtension("WEBGL_debug_renderer_info");
-        const gpuName = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : "WebGL2";
         window.__synapsePerf = {
           fps: Math.round((1000 / Math.max(avg, 0.1)) * 10) / 10,
           avgFrameMs: Math.round(avg * 100) / 100,
           p95FrameMs: Math.round(p95 * 100) / 100,
           framesSampled: frameTimes.length,
-          nodeCount,
-          edgeCount: edgeLayouts.length,
-          tier,
+          nodeCount: n,
+          edgeCount: layout.links.length,
           dpr: renderer.getPixelRatio(),
-          renderer: gpuName,
+          renderer: dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : "WebGL2",
         };
       }
 
-      // Calm idle breathing & slow yaw (halts permanently on user interaction or reduced motion)
+      noteMat.uniforms.uTime.value = time;
+      shellMat.uniforms.uTime.value = time;
+
       if (!reducedMotion) {
-        if (!userHasInteracted) {
-          idleYaw += dtMs * 0.000048; // ~0.048 rad/s ultra calm
-          worldGroup.rotation.y = idleYaw;
-        }
-        const breath = 1 + Math.sin(now * 0.0011) * 0.009;
-        worldGroup.scale.setScalar(breath);
-      } else {
-        worldGroup.scale.setScalar(1);
+        if (!controls.autoRotate) idleYaw += dt * 0.045;
+        world.rotation.y = idleYaw;
       }
 
-      // Smooth camera glide (ease-out)
       if (glide) {
-        const t = (now - glide.startTime) / glide.duration;
-        if (t >= 1) {
-          camera.position.copy(glide.toPos);
-          controls.target.copy(glide.toTarget);
-          glide = null;
-        } else {
-          const e = easeOutCubic(t);
-          camera.position.lerpVectors(glide.fromPos, glide.toPos, e);
-          controls.target.lerpVectors(glide.fromTarget, glide.toTarget, e);
-        }
+        const t = Math.min(1, (now - glide.start) / CAMERA_GLIDE_MS);
+        const e = easeOutCubic(t);
+        camera.position.lerpVectors(glide.from, glide.to, e);
+        controls.target.lerpVectors(glide.fromT, glide.toT, e);
+        if (t >= 1) glide = null;
       }
       controls.update();
 
-      // Update active glow halos & expanding rings (2s ease-out fade)
-      const glowingEdges = new Map<string, THREE.Color>();
-      for (const [slug, glow] of activeGlows.entries()) {
-        const elapsed = now - glow.startedAt;
-        if (elapsed >= GLOW_DURATION_MS) {
-          effectsGroup.remove(glow.sprite);
-          effectsGroup.remove(glow.ring);
-          (glow.sprite.material as THREE.SpriteMaterial).dispose();
-          (glow.ring.material as THREE.MeshBasicMaterial).dispose();
-          activeGlows.delete(slug);
+      // New activity: flare the touched note and fire sparks down its nerves.
+      const queue = glowQueueRef.current;
+      if (queue.length > 0) {
+        for (const trig of queue) {
+          const idx = layout.indexBySlug.get(trig.slug);
+          if (idx === undefined) continue;
+          const hex = safeHexColor(trig.color, "#24B3A7");
+          activeGlows.set(idx, { color: new THREE.Color(hex), startedAt: now });
+          spawnSpark(idx, hexToRgb(hex), now);
+          spawnSpark(idx, hexToRgb(hex), now);
+        }
+        glowQueueRef.current = [];
+      }
+
+      // Flares fade over GLOW_DURATION_MS, colours drift back to the folder hue.
+      const glowColor = new Float32Array(3);
+      for (const [idx, glow] of [...activeGlows]) {
+        const p = (now - glow.startedAt) / GLOW_DURATION_MS;
+        if (p >= 1) {
+          activeGlows.delete(idx);
+          flareArr[idx] = 0;
+          colArr.set(baseRgb[idx], idx * 3);
           continue;
         }
-        const n = nodeBySlug.get(slug);
-        if (!n) continue;
-        const p = elapsed / GLOW_DURATION_MS;
-        const eased = easeOutCubic(p);
-        const fade = 1 - eased;
-
-        glow.sprite.scale.setScalar(n.radius * (3.6 + eased * 3.8));
-        (glow.sprite.material as THREE.SpriteMaterial).opacity = 0.88 * fade;
-
-        glow.ring.lookAt(camera.position);
-        glow.ring.scale.setScalar(n.radius * (1.15 + eased * 2.15));
-        (glow.ring.material as THREE.MeshBasicMaterial).opacity = reducedMotion ? 0.45 * fade : 0.78 * fade;
-        glowingEdges.set(slug, glow.color);
+        const fade = 1 - easeOutCubic(p);
+        flareArr[idx] = fade;
+        glow.color.toArray(glowColor);
+        for (let q = 0; q < 3; q++) {
+          colArr[idx * 3 + q] = baseRgb[idx][q] * (1 - fade * 0.45) + glowColor[q] * fade * 0.55;
+        }
+      }
+      for (let i = 0; i < n; i++) {
+        if (activeGlows.has(i)) continue;
+        if (flareArr[i] !== 0) flareArr[i] = 0;
+        colArr.set(baseRgb[i], i * 3);
       }
 
-      // Update traveling pulse packets along curved fibers (900-1400ms)
-      for (let i = travelingPulses.length - 1; i >= 0; i -= 1) {
-        const pulse = travelingPulses[i];
-        const elapsed = now - pulse.startedAt;
-        if (elapsed < 0) {
-          pulse.sprite.visible = false;
-          pulse.tail.visible = false;
+      // Selection / hover dims everything except the active note and neighbours.
+      const selIdx = selectedSlugRef.current
+        ? layout.indexBySlug.get(selectedSlugRef.current)
+        : undefined;
+      const activeIdx = hoveredIdx >= 0 ? hoveredIdx : selIdx !== undefined ? selIdx : -1;
+      const neighbours = new Set<number>();
+      if (activeIdx >= 0) {
+        neighbours.add(activeIdx);
+        for (const j of adjacency.get(activeIdx) ?? []) neighbours.add(j);
+      }
+      for (let i = 0; i < n; i++) {
+        const target = activeIdx >= 0 && !neighbours.has(i) && !activeGlows.has(i) ? 1 : 0;
+        dimArr[i] += (target - dimArr[i]) * Math.min(1, dt * 9);
+      }
+
+      (noteGeo.getAttribute("aFlare") as THREE.BufferAttribute).needsUpdate = true;
+      (noteGeo.getAttribute("aDim") as THREE.BufferAttribute).needsUpdate = true;
+      (noteGeo.getAttribute("aColor") as THREE.BufferAttribute).needsUpdate = true;
+
+      // Nerves touching the active note burn brighter.
+      const A = linkGeo.getAttribute("aAlpha") as THREE.BufferAttribute;
+      const aa = A.array as Float32Array;
+      for (let i = 0; i < layout.links.length; i++) {
+        const [a, b] = layout.links[i];
+        const touching = activeIdx >= 0 && (a === activeIdx || b === activeIdx);
+        const dimA = 1 - dimArr[a] * 0.94;
+        const dimB = 1 - dimArr[b] * 0.94;
+        const base = touching ? 1.35 : 0.72;
+        for (let k = 0; k < segs; k++) {
+          const v = (i * segs + k) * 2;
+          const shape = 0.35 + 0.65 * Math.sin((Math.PI * (k + 0.5)) / segs);
+          aa[v] = shape * dimA * base;
+          aa[v + 1] = shape * dimB * base;
+        }
+      }
+      A.needsUpdate = true;
+      linkMat.uniforms.uOpacity.value = activeIdx >= 0 ? 0.62 : 0.4;
+
+      // Sparks travel along the nerve curve.
+      let drawn = 0;
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const s = sparks[i];
+        if (now < s.delay) continue;
+        s.t += dt / s.dur;
+        if (s.t >= 1) {
+          sparks.splice(i, 1);
           continue;
         }
-        if (elapsed >= pulse.duration) {
-          effectsGroup.remove(pulse.sprite);
-          effectsGroup.remove(pulse.tail);
-          (pulse.sprite.material as THREE.SpriteMaterial).dispose();
-          (pulse.tail.material as THREE.SpriteMaterial).dispose();
-          travelingPulses.splice(i, 1);
-          continue;
-        }
-        pulse.sprite.visible = true;
-        pulse.tail.visible = true;
-        const rawT = elapsed / pulse.duration;
-        const eased = easeOutCubic(rawT);
-        const u = pulse.reverse ? 1 - eased : eased;
-        const uTail = pulse.reverse ? Math.min(1, u + 0.12) : Math.max(0, u - 0.12);
-        const alpha = Math.sin(rawT * Math.PI);
-
-        pulse.edge.curve.getPoint(u, pulse.sprite.position);
-        pulse.edge.curve.getPoint(uTail, pulse.tail.position);
-        (pulse.sprite.material as THREE.SpriteMaterial).opacity = 0.95 * alpha;
-        (pulse.tail.material as THREE.SpriteMaterial).opacity = 0.55 * alpha;
+        for (let k = 0; k <= segs; k++) nervePoint(posArr, s.a, s.b, k / segs, scratch, k * 3);
+        const f = s.t * segs;
+        const k0 = Math.min(segs - 1, Math.floor(f));
+        const k1 = Math.min(segs, k0 + 1);
+        const lt = f - k0;
+        const o = drawn * 3;
+        sparkPos[o] = scratch[k0 * 3] * (1 - lt) + scratch[k1 * 3] * lt;
+        sparkPos[o + 1] = scratch[k0 * 3 + 1] * (1 - lt) + scratch[k1 * 3 + 1] * lt;
+        sparkPos[o + 2] = scratch[k0 * 3 + 2] * (1 - lt) + scratch[k1 * 3 + 2] * lt;
+        sparkCol[o] = s.rgb[0];
+        sparkCol[o + 1] = s.rgb[1];
+        sparkCol[o + 2] = s.rgb[2];
+        sparkSize[drawn] = 0.045;
+        sparkAlpha[drawn] = Math.sin(Math.PI * s.t);
+        drawn += 1;
       }
+      sparkGeo.setDrawRange(0, drawn);
+      (sparkGeo.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+      (sparkGeo.getAttribute("aColor") as THREE.BufferAttribute).needsUpdate = true;
+      (sparkGeo.getAttribute("aSize") as THREE.BufferAttribute).needsUpdate = true;
+      (sparkGeo.getAttribute("aAlpha") as THREE.BufferAttribute).needsUpdate = true;
 
-      // Highlight selected / hovered node halo
-      const selSlug = selectedSlugRef.current;
-      const activeSlug = hoveredIdx !== null ? laidOut[hoveredIdx]?.slug ?? null : selSlug;
-      const neighbors = activeSlug ? neighborsBySlug.get(activeSlug) ?? new Set<string>() : null;
-
-      if (activeSlug && nodeBySlug.has(activeSlug)) {
-        const an = nodeBySlug.get(activeSlug)!;
-        focusHalo.position.set(an.x, an.y, an.z);
-        focusHalo.scale.setScalar(an.radius * 4.4);
-        focusHaloMat.color.set(selSlug === activeSlug ? 0xf2aa31 : 0x24b3a7);
-        focusHaloMat.opacity = 0.62;
-      } else {
-        focusHaloMat.opacity = 0;
-      }
-
-      // Update instanced node colors & subtle active scale
-      for (let i = 0; i < nodeCount; i += 1) {
-        const n = laidOut[i];
-        const glow = activeGlows.get(n.slug);
-        const isFocus = activeSlug === n.slug;
-        const isNeighbor = neighbors ? neighbors.has(n.slug) : false;
-        const isDimmed = activeSlug !== null && !isFocus && !isNeighbor && !glow;
-
-        tmpColor.copy(baseColors[i]);
-        let scaleBoost = 1;
-
-        if (glow) {
-          const fade = 1 - easeOutCubic((now - glow.startedAt) / GLOW_DURATION_MS);
-          tmpColor.lerp(glow.color, 0.72 * fade + 0.2).lerp(whiteColor, 0.24 * fade);
-          scaleBoost = 1 + (reducedMotion ? 0.1 : 0.26 * fade);
-        } else if (isFocus) {
-          tmpColor.lerp(selSlug === n.slug ? amberFiber : whiteColor, 0.32);
-          scaleBoost = 1.18;
-        } else if (isDimmed) {
-          tmpColor.multiplyScalar(0.32);
-        }
-
-        coreInst.setColorAt(i, tmpColor);
-        shellInst.setColorAt(i, tmpColor);
-
-        dummy.position.set(n.x, n.y, n.z);
-        dummy.scale.setScalar(n.radius * scaleBoost);
-        dummy.updateMatrix();
-        coreInst.setMatrixAt(i, dummy.matrix);
-        shellInst.setMatrixAt(i, dummy.matrix);
-      }
-      if (coreInst.instanceColor) coreInst.instanceColor.needsUpdate = true;
-      if (shellInst.instanceColor) shellInst.instanceColor.needsUpdate = true;
-      coreInst.instanceMatrix.needsUpdate = true;
-      shellInst.instanceMatrix.needsUpdate = true;
-
-      // Update edge vertex colors (highlight active, hover, or reduced-motion pulse)
-      const colArray = edgeColorAttr.array as Float32Array;
-      for (let k = 0; k < edgeLayouts.length; k += 1) {
-        const e = edgeLayouts[k];
-        const range = edgeRanges[k];
-        const gFrom = glowingEdges.get(e.fromSlug);
-        const gTo = glowingEdges.get(e.toSlug);
-        const isIncidentFocus = activeSlug !== null && (e.fromSlug === activeSlug || e.toSlug === activeSlug);
-
-        if (gFrom || gTo) {
-          tmpColor.copy(gFrom ?? gTo!).multiplyScalar(reducedMotion ? 1.1 : 0.92);
-        } else if (isIncidentFocus) {
-          tmpColor.copy(selSlug === e.fromSlug || selSlug === e.toSlug ? amberFiber : hiFiber).multiplyScalar(0.95);
-        } else if (activeSlug !== null) {
-          tmpColor.copy(dimFiber);
-        } else {
-          tmpColor.copy(baseFiber).multiplyScalar(0.58);
-        }
-
-        for (let v = range.startVert; v < range.startVert + range.vertCount; v += 1) {
-          const idx = v * 3;
-          colArray[idx] = tmpColor.r;
-          colArray[idx + 1] = tmpColor.g;
-          colArray[idx + 2] = tmpColor.b;
-        }
-      }
-      edgeColorAttr.needsUpdate = true;
-
-      // Render frame
       renderer.render(scene, camera);
 
-      // Smart non-overlapping screen-space labels (major hubs + active/selected/hovered)
-      labelRects.length = 0;
-      const isMobile = width < 480;
-      const maxAutoHubs = isMobile ? 3 : 6;
-      const worldMatrix = worldGroup.matrixWorld;
+      /* ------------------------------------------------ screen-space labels */
 
-      const labelOrder = laidOut
-        .map((n, i) => ({ n, i, prio: (selSlug === n.slug ? 1000 : 0) + (hoveredIdx === i ? 900 : 0) + (activeGlows.has(n.slug) ? 800 : 0) + n.linksIn }))
+      labelRects.length = 0;
+      const mobile = width < 480;
+      const maxAuto = mobile ? 3 : 7;
+      const worldMatrix = world.matrixWorld;
+
+      const order = layout.nodes
+        .map((node, i) => ({
+          i,
+          node,
+          prio:
+            (selIdx === i ? 1000 : 0) +
+            (hoveredIdx === i ? 900 : 0) +
+            (activeGlows.has(i) ? 800 : 0) +
+            node.linksIn,
+        }))
         .sort((a, b) => b.prio - a.prio);
 
       let autoCount = 0;
-      for (const item of labelOrder) {
+      for (const item of order) {
         const el = labelEls[item.i];
-        const forced = selSlug === item.n.slug || hoveredIdx === item.i || activeGlows.has(item.n.slug);
-        if (!forced && (autoCount >= maxAutoHubs || (isMobile && item.n.linksIn < 1))) {
+        const forced = selIdx === item.i || hoveredIdx === item.i || activeGlows.has(item.i);
+        if (!forced && (autoCount >= maxAuto || (mobile && item.node.linksIn < 1))) {
           el.style.opacity = "0";
           continue;
         }
-
-        tmpVec.set(item.n.x, item.n.y + item.n.radius + 0.55, item.n.z).applyMatrix4(worldMatrix);
+        tmpVec
+          .set(posArr[item.i * 3], posArr[item.i * 3 + 1] + 0.055, posArr[item.i * 3 + 2])
+          .applyMatrix4(worldMatrix);
         tmpVec.project(camera);
         if (tmpVec.z > 1 || tmpVec.z < -1) {
           el.style.opacity = "0";
           continue;
         }
-
         const sx = (tmpVec.x * 0.5 + 0.5) * width;
         const sy = (-tmpVec.y * 0.5 + 0.5) * height;
-        const estW = Math.min(isMobile ? 132 : 170, item.n.title.length * 6.8 + 18);
-        const estH = 24;
-        const left = sx - estW / 2;
-        const top = sy - estH;
-        const rect = { l: left - 6, t: top - 4, r: left + estW + 6, b: top + estH + 4 };
-
-        // Keep labels inside safe stage bounds & prevent overlaps
-        const outOfBounds = rect.l < 8 || rect.r > width - (width >= 1024 ? 336 : 8) || rect.t < 64 || rect.b > height - 48;
-        const overlaps = labelRects.some((r) => !(rect.r < r.l || rect.l > r.r || rect.b < r.t || rect.t > r.b));
-
-        if (!forced && (outOfBounds || overlaps)) {
+        const estW = Math.min(mobile ? 128 : 168, item.node.title.length * 6.4 + 20);
+        const estH = 22;
+        const rect = { l: sx - estW / 2 - 4, t: sy - estH - 6, r: sx + estW / 2 + 4, b: sy + 2 };
+        const out =
+          rect.l < 8 ||
+          rect.r > width - (width >= 1024 ? 340 : 8) ||
+          rect.t < 70 ||
+          rect.b > height - 44;
+        const overlap = labelRects.some(
+          (r) => !(rect.r < r.l || rect.l > r.r || rect.b < r.t || rect.t > r.b),
+        );
+        if (!forced && (out || overlap)) {
           el.style.opacity = "0";
           continue;
         }
-        if (forced && overlaps) {
-          // Always allow selected/hovered label unless directly stacked identically
-        }
-
         labelRects.push(rect);
         if (!forced) autoCount += 1;
-
         const cx = Math.round(Math.max(estW / 2 + 8, Math.min(width - estW / 2 - 8, sx)));
-        const cy = Math.round(Math.max(64 + estH, Math.min(height - 12, sy)));
-        el.style.maxWidth = isMobile ? "136px" : "176px";
+        const cy = Math.round(Math.max(72 + estH, Math.min(height - 10, sy)));
         el.style.transform = `translate3d(${cx}px, ${cy}px, 0) translate(-50%, -100%)`;
-        el.style.opacity = forced ? "1" : "0.9";
-        el.style.borderColor =
-          selSlug === item.n.slug || activeGlows.has(item.n.slug)
-            ? "rgba(242, 170, 49, 0.75)"
-            : "rgba(124, 179, 174, 0.30)";
-        el.style.color = selSlug === item.n.slug ? "#F2AA31" : "#FFFFFF";
+        el.style.opacity = forced ? "1" : "0.82";
+        el.classList.toggle("is-active", forced);
       }
     };
 
     const loop = (now: number) => {
-      if (disposed) return;
-      rafId = window.requestAnimationFrame(loop);
+      raf = window.requestAnimationFrame(loop);
       if (document.hidden) return;
-      updateFrame(now);
+      update(now);
     };
 
-    const onVisibilityChange = () => {
-      if (!document.hidden) {
-        lastFrameTime = performance.now();
-      }
+    const onVisibility = () => {
+      if (!document.hidden) last = performance.now();
     };
-    document.addEventListener("visibilitychange", onVisibilityChange);
+    document.addEventListener("visibilitychange", onVisibility);
 
     window.__synapse3DReady = true;
-    lastFrameTime = performance.now();
-    updateFrame(lastFrameTime);
-    rafId = window.requestAnimationFrame(loop);
+    setReady(true);
+    update(performance.now());
+    raf = window.requestAnimationFrame(loop);
 
     return () => {
-      disposed = true;
-      window.clearTimeout(readyTimer);
       window.__synapse3DReady = false;
-      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.cancelAnimationFrame(raf);
       apiRef.current = null;
       ro.disconnect();
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-      mqReduced.removeEventListener("change", onReducedChange);
+      document.removeEventListener("visibilitychange", onVisibility);
       controls.removeEventListener("start", onControlStart);
-      renderer.domElement.removeEventListener("pointerdown", onPointerDown);
-      renderer.domElement.removeEventListener("pointermove", onPointerMove);
-      renderer.domElement.removeEventListener("pointerup", onPointerUp);
-      renderer.domElement.removeEventListener("pointerleave", onPointerLeave);
-      window.removeEventListener("keydown", onKeyDown);
+      renderer.domElement.removeEventListener("pointermove", onMove);
+      renderer.domElement.removeEventListener("pointerdown", onDown);
+      renderer.domElement.removeEventListener("pointerup", onUp);
+      renderer.domElement.removeEventListener("pointerleave", onLeave);
+      window.removeEventListener("keydown", onKey);
       controls.dispose();
-
-      // Dispose GPU resources
-      moteGeo.dispose();
-      moteMat.dispose();
-      coreGeo.dispose();
-      coreMat.dispose();
       shellGeo.dispose();
       shellMat.dispose();
-      edgeGeo.dispose();
-      edgeMat.dispose();
-      ringGeo.dispose();
-      focusHaloMat.dispose();
-      glowTex.dispose();
-      softHaloTex.dispose();
-      activeGlows.forEach((g) => {
-        (g.sprite.material as THREE.SpriteMaterial).dispose();
-        (g.ring.material as THREE.MeshBasicMaterial).dispose();
-      });
-      travelingPulses.forEach((p) => {
-        (p.sprite.material as THREE.SpriteMaterial).dispose();
-        (p.tail.material as THREE.SpriteMaterial).dispose();
-      });
+      noteGeo.dispose();
+      noteMat.dispose();
+      linkGeo.dispose();
+      linkMat.dispose();
+      sparkGeo.dispose();
+      sparkMat.dispose();
       renderer.dispose();
-      if (renderer.domElement.parentElement === container) {
-        container.removeChild(renderer.domElement);
-      }
+      if (renderer.domElement.parentElement === container) container.removeChild(renderer.domElement);
       labelLayer.innerHTML = "";
     };
-  }, [visibleNodes, visibleEdges]);
+  }, [layout]);
 
   const tooltipStyle = useMemo(() => {
-    if (!hoveredInfo) return undefined;
-    const maxW = 210;
-    const left = Math.max(12, Math.min(hoveredInfo.width - maxW - 12, hoveredInfo.x + 14));
-    const top = Math.max(68, hoveredInfo.y - 62);
+    if (!hovered) return undefined;
+    const maxW = 220;
+    const left = Math.max(12, Math.min(hovered.w - maxW - 12, hovered.x + 16));
+    const top = Math.max(70, hovered.y - 66);
     return { left, top };
-  }, [hoveredInfo]);
+  }, [hovered]);
+
+  const hiddenCount = Math.max(0, nodes.length - layout.nodes.length);
 
   return (
-    <div className="relative h-full w-full overflow-hidden select-none bg-transparent">
+    <div className="relative h-full w-full select-none overflow-hidden bg-transparent">
       <div ref={containerRef} className="absolute inset-0" />
-      <div ref={labelLayerRef} className="pointer-events-none absolute inset-0 overflow-hidden" />
+      <div ref={labelLayerRef} className="brain-labels pointer-events-none absolute inset-0 overflow-hidden" />
 
-      {!webglReady && visibleNodes.length > 0 && (
+      {!ready && layout.nodes.length > 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div className="flex items-center gap-2.5 rounded-full border border-light/25 bg-black/50 px-4 py-2 text-xs text-white backdrop-blur-md">
+          <div className="flex items-center gap-2.5 rounded-full border border-teal/25 bg-[#04100f]/70 px-4 py-2 text-xs text-white/90 backdrop-blur-md">
             <span className="h-2 w-2 rounded-full bg-teal synapse-live-dot" />
-            Initializing 3D brain…
+            Projecting hologram…
           </div>
         </div>
       )}
 
-      {visibleNodes.length === 0 && (
+      {layout.nodes.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center">
-          <div className="max-w-xs rounded-2xl border border-light/25 bg-[#071918]/85 px-5 py-4 text-white backdrop-blur-md">
-            <p className="text-sm font-semibold">No notes in the brain yet</p>
-            <p className="mt-1 text-xs text-white/75">
-              Connect an agent via MCP and write a note to light up the graph.
+          <div className="max-w-xs rounded-2xl border border-teal/25 bg-[#04100f]/80 px-5 py-4 text-white backdrop-blur-md">
+            <p className="text-sm font-semibold">The cortex is empty</p>
+            <p className="mt-1 text-xs text-white/70">
+              Connect an agent over MCP and write a note to light up the brain.
             </p>
           </div>
         </div>
       )}
 
-      {hoveredInfo && tooltipStyle && (
+      {hovered && tooltipStyle && (
         <div
           style={tooltipStyle}
-          className="pointer-events-none absolute z-20 max-w-[210px] rounded-xl border border-light/35 bg-[#061514]/92 px-3 py-2 text-white shadow-xl backdrop-blur-md synapse-fade-in"
+          className="brain-tip pointer-events-none absolute z-20 max-w-[220px] rounded-xl border border-teal/35 bg-[#04100f]/92 px-3 py-2 text-white backdrop-blur-md synapse-fade-in"
         >
-          <p className="truncate text-xs font-semibold leading-snug">{hoveredInfo.node.title}</p>
-          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-white/75">
+          <p className="truncate text-xs font-semibold leading-snug">{hovered.node.title}</p>
+          <div className="mt-1 flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-wider text-white/60">
             <span
               className="h-2 w-2 shrink-0 rounded-full"
-              style={{ backgroundColor: folderColor(hoveredInfo.node.folder) }}
+              style={{ backgroundColor: folderColor(hovered.node.folder) }}
             />
-            <span className="capitalize">{hoveredInfo.node.folder}</span>
+            <span className="capitalize">{hovered.node.folder}</span>
             <span aria-hidden="true">·</span>
             <span>
-              {hoveredInfo.node.linksIn} {hoveredInfo.node.linksIn === 1 ? "link" : "links"} in
+              {hovered.node.linksIn} {hovered.node.linksIn === 1 ? "link" : "links"}
             </span>
           </div>
         </div>
       )}
 
-      {hiddenByFolder.length > 0 && (
-        <div className="pointer-events-none absolute bottom-3 left-3 right-3 flex flex-wrap gap-1.5">
-          <span className="rounded-lg bg-[#061514]/85 px-2.5 py-1 text-[11px] text-white backdrop-blur-md">
-            Showing top {MAX_NODES} of {nodes.length} notes
+      {hiddenCount > 0 && (
+        <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2">
+          <span className="rounded-lg border border-teal/20 bg-[#04100f]/80 px-2.5 py-1 font-mono text-[10.5px] text-white/70 backdrop-blur-md">
+            +{hiddenCount} dormant
           </span>
-          {hiddenByFolder.map(([folder, count]) => (
-            <span
-              key={folder}
-              className="rounded-lg bg-light px-2.5 py-1 text-[11px] font-medium text-ink"
-            >
-              +{count} {folder}
-            </span>
-          ))}
         </div>
       )}
     </div>

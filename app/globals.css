@@ -59,17 +59,112 @@ body {
 
 /* Subtle liquid-glass surface for HTML overlays atop the 3D brain */
 .synapse-glass {
-  background: rgba(6, 22, 21, 0.72);
-  border: 1px solid rgba(124, 179, 174, 0.24);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: linear-gradient(
+    160deg,
+    rgba(9, 30, 28, 0.72) 0%,
+    rgba(4, 14, 14, 0.82) 100%
+  );
+  border: 1px solid rgba(36, 179, 167, 0.22);
+  box-shadow:
+    0 1px 0 0 rgba(124, 179, 174, 0.14) inset,
+    0 18px 48px -18px rgba(0, 0, 0, 0.85);
+  backdrop-filter: blur(16px) saturate(120%);
+  -webkit-backdrop-filter: blur(16px) saturate(120%);
 }
 
 .synapse-glass-soft {
-  background: rgba(6, 22, 21, 0.54);
-  border: 1px solid rgba(124, 179, 174, 0.2);
+  background: rgba(6, 22, 21, 0.5);
+  border: 1px solid rgba(124, 179, 174, 0.18);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+}
+
+/* ── Hologram: the brain sits in a projected volume, not on a flat page ── */
+.holo-stage {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  background:
+    radial-gradient(58% 52% at 50% 46%, rgba(36, 179, 167, 0.13) 0%, transparent 68%),
+    radial-gradient(38% 38% at 78% 12%, rgba(242, 170, 49, 0.05) 0%, transparent 70%),
+    radial-gradient(120% 120% at 50% 100%, rgba(4, 12, 12, 0.96) 0%, transparent 60%),
+    #040a0a;
+}
+
+/* Fine engineering grid, brightest at the core — reads as a projection bed. */
+.holo-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    linear-gradient(rgba(124, 179, 174, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(124, 179, 174, 0.055) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(70% 60% at 50% 46%, #000 0%, transparent 78%);
+  -webkit-mask-image: radial-gradient(70% 60% at 50% 46%, #000 0%, transparent 78%);
+}
+
+/* Projector scanlines sweeping the volume. */
+.holo-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.022) 0px,
+    rgba(255, 255, 255, 0.022) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  opacity: 0.6;
+  animation: holo-drift 8s linear infinite;
+}
+
+@keyframes holo-drift {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(3px);
+  }
+}
+
+/* ── Note labels floating in the projected volume ── */
+.brain-labels > div.brain-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  max-width: 168px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 2px 8px;
+  border-radius: var(--r-full);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.88);
+  background: rgba(4, 16, 15, 0.62);
+  border: 1px solid color-mix(in srgb, var(--c, #24b3a7) 30%, transparent);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  will-change: transform, opacity;
+  transition:
+    opacity 180ms var(--ease-out-synapse),
+    border-color 180ms var(--ease-out-synapse),
+    color 180ms var(--ease-out-synapse);
+}
+
+.brain-labels > div.brain-label.is-active {
+  color: #ffffff;
+  border-color: color-mix(in srgb, var(--c, #24b3a7) 78%, transparent);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--c, #24b3a7) 34%, transparent);
 }
 
 /* Motion rules: ease-out only (never linear), 200-300ms, stagger 50ms, press scale 0.96 */

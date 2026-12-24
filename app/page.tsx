@@ -264,41 +264,37 @@ function BrainDashboard() {
   }, []);
 
   return (
-    <div
-      className="relative flex flex-col lg:block min-h-[100dvh] w-full text-white overflow-x-hidden"
-      style={{
-        background:
-          "radial-gradient(circle at 46% 42%, #0E4440 0%, #071918 46%, #040808 100%)",
-      }}
-    >
-      {/* Fullscreen 3D (or flagged 2D fallback) stage */}
+    <div className="relative flex flex-col lg:block min-h-[100dvh] w-full text-white overflow-x-hidden">
+      {/* Fullscreen 3D hologram stage (or flagged 2D fallback) */}
       <div className="relative h-[58dvh] min-h-[360px] max-h-[540px] lg:fixed lg:inset-0 lg:h-auto lg:max-h-none w-full pt-[98px] sm:pt-[56px] lg:pt-0">
-        {loading && !graph ? (
-          <div className="flex h-full w-full items-center justify-center">
-            <div className="flex items-center gap-2.5 rounded-full border border-light/25 bg-[#061514]/75 px-4 py-2 text-xs text-white backdrop-blur-md">
-              <span className="h-2 w-2 rounded-full bg-teal synapse-live-dot" />
-              Loading brain graph…
-            </div>
+        <div className="holo-stage absolute inset-0">
+          <div className="relative z-[2] h-full w-full">
+            {loading && !graph ? (
+              <div className="flex h-full w-full items-center justify-center">
+                <div className="flex items-center gap-2.5 rounded-full border border-teal/25 bg-[#04100f]/75 px-4 py-2 text-xs text-white backdrop-blur-md">
+                  <span className="h-2 w-2 rounded-full bg-teal synapse-live-dot" />
+                  Loading brain graph…
+                </div>
+              </div>
+            ) : showing2D ? (
+              <BrainGraph
+                nodes={graph?.nodes ?? []}
+                edges={graph?.edges ?? []}
+                glowTriggers={glowTriggers}
+              />
+            ) : (
+              <BrainGraph3D
+                nodes={graph?.nodes ?? []}
+                edges={graph?.edges ?? []}
+                glowTriggers={glowTriggers}
+                selectedSlug={selectedNode?.slug ?? null}
+                onSelectNode={handleSelectNode}
+                resetSignal={resetSignal}
+                onWebGLError={handleWebGLError}
+              />
+            )}
           </div>
-        ) : showing2D ? (
-          <div className="h-full w-full lg:pt-14">
-            <BrainGraph
-              nodes={graph?.nodes ?? []}
-              edges={graph?.edges ?? []}
-              glowTriggers={glowTriggers}
-            />
-          </div>
-        ) : (
-          <BrainGraph3D
-            nodes={graph?.nodes ?? []}
-            edges={graph?.edges ?? []}
-            glowTriggers={glowTriggers}
-            selectedSlug={selectedNode?.slug ?? null}
-            onSelectNode={handleSelectNode}
-            resetSignal={resetSignal}
-            onWebGLError={handleWebGLError}
-          />
-        )}
+        </div>
 
         {/* Error toast */}
         {error && (
