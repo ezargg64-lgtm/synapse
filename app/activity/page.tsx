@@ -4,11 +4,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import AuthGuard, { useNow } from "@/components/AuthGuard";
 import { describeActivity, isQaNoiseEntry } from "@/components/activityFormat";
+import { ActionBadge, AgentAvatar, LiveIndicator, PageHeader } from "@/components/ui";
 import {
-  actionBadgeColor,
   formatRelativeTime,
   formatShortTimestamp,
-  safeHexColor,
   type ActivityEntry,
 } from "@/components/types";
 
@@ -118,35 +117,54 @@ function ActivityFeed() {
 
   const hasActiveFilter = agentFilter !== "all" || actionFilter !== "all";
 
-  return (
-    <div className="space-y-4 synapse-enter min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-ink">
-            Activity
-          </h1>
-          <p className="text-xs sm:text-sm text-ink/70">
-            Showing {filteredEntries.length} of {entries.length} events across your agents.
-          </p>
-        </div>
+  const dayLabel = (iso: string): string => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "Earlier";
+    if (now !== null) {
+      const today = new Date(now);
+      const yesterday = new Date(now - 86_400_000);
+      if (d.toDateString() === today.toDateString()) return "Today";
+      if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+    }
+    return new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric" }).format(d);
+  };
 
-        <span className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[8px] bg-dark px-3 text-xs font-medium text-white">
-          <span className="h-2 w-2 rounded-full bg-teal synapse-live-dot" />
-          Live · 5s
-        </span>
-      </div>
+  return (
+    <div className="space-y-8 synapse-enter min-w-0">
+      <PageHeader
+        eyebrow="Agent telemetry"
+        title="Activity"
+        description="Every MCP tool call, attributed to the agent that made it. Updates every five seconds."
+        actions={<LiveIndicator label="Live · 5s" />}
+      />
 
       {/* Filters */}
-      <div className="flex flex-wrap items-end gap-3 rounded-[12px] border border-border bg-surface p-3.5">
-        <div className="flex flex-col gap-1 min-w-[140px] flex-1 sm:flex-none">
-          <label htmlFor="filter-agent" className="text-xs font-medium text-ink">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+          <div className="ui-segmented" role="group" aria-label="Filter by action">
+            {ACTIONS.map((act) => (
+              <button
+                key={act}
+                type="button"
+                aria-pressed={actionFilter === act}
+                onClick={() => setActionFilter(act)}
+                className="ui-segment capitalize"
+              >
+                {act === "all" ? "All" : act}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="filter-agent" className="sr-only">
             Agent
           </label>
           <select
             id="filter-agent"
             value={agentFilter}
             onChange={(e) => setAgentFilter(e.target.value)}
-            className="min-h-[40px] rounded-[8px] border border-border bg-canvas-bg px-3 text-sm text-ink outline-none focus:border-teal"
+            className="ui-input !min-h-[38px] !w-auto min-w-[160px] !text-[13px]"
           >
             <option value="all">All agents</option>
             {availableAgents.map((name) => (
@@ -155,59 +173,35 @@ function ActivityFeed() {
               </option>
             ))}
           </select>
+
+          {qaCount > 0 && (
+            <button
+              type="button"
+              aria-pressed={!hideQa}
+              onClick={() => setHideQa((v) => !v)}
+              className="ui-btn ui-btn-secondary !min-h-[38px]"
+            >
+              {hideQa ? `Show QA (${qaCount})` : `Hide QA (${qaCount})`}
+            </button>
+          )}
+
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={() => {
+                setAgentFilter("all");
+                setActionFilter("all");
+              }}
+              className="ui-btn ui-btn-ghost !min-h-[38px]"
+            >
+              Clear
+            </button>
+          )}
         </div>
-
-        <div className="flex flex-col gap-1 min-w-[140px] flex-1 sm:flex-none">
-          <label htmlFor="filter-action" className="text-xs font-medium text-ink">
-            Action
-          </label>
-          <select
-            id="filter-action"
-            value={actionFilter}
-            onChange={(e) => setActionFilter(e.target.value)}
-            className="min-h-[40px] rounded-[8px] border border-border bg-canvas-bg px-3 text-sm text-ink capitalize outline-none focus:border-teal"
-          >
-            {ACTIONS.map((act) => (
-              <option key={act} value={act} className="capitalize">
-                {act === "all" ? "All actions" : act}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {qaCount > 0 && (
-          <button
-            type="button"
-            onClick={() => setHideQa((v) => !v)}
-            className={`synapse-press min-h-[40px] rounded-[8px] border px-3 text-xs font-medium cursor-pointer ${
-              hideQa
-                ? "border-teal bg-teal/15 text-ink"
-                : "border-border bg-canvas-bg text-ink/80"
-            }`}
-          >
-            {hideQa ? `QA hidden (${qaCount})` : `Showing QA (${qaCount})`}
-          </button>
-        )}
-
-        {hasActiveFilter && (
-          <button
-            type="button"
-            onClick={() => {
-              setAgentFilter("all");
-              setActionFilter("all");
-            }}
-            className="synapse-press min-h-[40px] rounded-[8px] border border-border px-3 text-xs font-medium text-ink hover:bg-muted cursor-pointer"
-          >
-            Clear filters
-          </button>
-        )}
       </div>
 
       {error && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] bg-accent px-4 py-3 text-sm font-medium text-ink synapse-fade-in"
-        >
+        <div role="alert" className="ui-alert synapse-fade-in">
           <span>{error}</span>
           <button
             type="button"
@@ -216,94 +210,103 @@ function ActivityFeed() {
               setError(null);
               setRefreshCount((n) => n + 1);
             }}
-            className="synapse-press min-h-[40px] rounded-[8px] bg-ink px-4 text-xs font-semibold text-white cursor-pointer"
+            className="ui-btn ui-btn-warn ui-btn-sm"
           >
             Retry
           </button>
         </div>
       )}
 
-      <div className="rounded-[16px] border border-border bg-surface overflow-hidden">
+      <section className="ui-card overflow-hidden">
+        <div className="flex items-center justify-between border-b border-line px-5 py-3">
+          <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-fg-3">Event stream</p>
+          <p className="font-mono text-[11px] text-fg-3">
+            {filteredEntries.length} / {entries.length}
+          </p>
+        </div>
+
         {loading && entries.length === 0 ? (
-          <div className="space-y-2 p-4">
+          <div className="space-y-3 p-5">
             {[0, 1, 2, 3, 4, 5].map((i) => (
-              <div key={i} className="h-14 rounded-[8px] bg-muted synapse-skeleton" />
+              <div key={i} className="flex items-center gap-3">
+                <div className="ui-skeleton h-8 w-8 !rounded-[10px]" />
+                <div className="flex-1 space-y-1.5">
+                  <div className="ui-skeleton h-3 w-2/5" />
+                  <div className="ui-skeleton h-3 w-3/5" />
+                </div>
+              </div>
             ))}
           </div>
         ) : filteredEntries.length === 0 ? (
-          <div className="px-6 py-12 text-center">
-            <p className="text-sm font-semibold text-ink">
+          <div className="px-6 py-16 text-center">
+            <p className="text-sm font-medium text-fg">
               {hasActiveFilter ? "No events match these filters" : "No activity yet"}
             </p>
-            <p className="mt-1 text-xs text-ink/70">
+            <p className="mx-auto mt-1.5 max-w-sm text-[13px] text-fg-3">
               {hasActiveFilter
-                ? "Try selecting another agent or clearing your filters."
+                ? "Try another agent or action, or clear the filters."
                 : "When an agent calls an MCP tool, events will appear here automatically."}
             </p>
           </div>
         ) : (
-          <ul className="divide-y divide-border/80">
+          <ol>
             {filteredEntries.map((entry, idx) => {
               const isInitial = animateInitial && (initialIds?.has(entry.id) ?? false);
               const desc = describeActivity(entry);
+              const label = dayLabel(entry.created_at);
+              const showDay = idx === 0 || dayLabel(filteredEntries[idx - 1].created_at) !== label;
               return (
-                <li
-                  key={entry.id}
-                  style={
-                    isInitial
-                      ? ({ "--stagger-index": Math.min(idx, 16) } as CSSProperties)
-                      : undefined
-                  }
-                  className={`${
-                    isInitial ? "synapse-stagger" : ""
-                  } flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-4 px-4 py-3.5 min-w-0 hover:bg-canvas-bg/70 transition-colors duration-200 ease-out`}
-                >
-                  <div className="flex flex-wrap items-center gap-2 min-w-0 text-sm">
-                    <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-ink/15"
-                      style={{
-                        backgroundColor: safeHexColor(entry.agent?.color, "#7CB3AE"),
-                      }}
-                    />
-                    <span className="font-semibold text-ink">{desc.actor}</span>
-                    <span
-                      className="rounded-[6px] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-ink"
-                      style={{ backgroundColor: actionBadgeColor(entry.action) }}
-                    >
-                      {entry.action}
-                    </span>
-
-                    <span className="text-ink/80">{desc.verb}</span>
-
-                    {desc.noteSlug && desc.target ? (
-                      <Link
-                        href={`/notes/${encodeURIComponent(desc.noteSlug)}`}
-                        className="truncate max-w-full sm:max-w-xs font-medium text-dark underline decoration-teal/70 underline-offset-2 hover:decoration-teal"
-                      >
-                        {desc.target}
-                      </Link>
-                    ) : null}
-
-                    {desc.extra && (
-                      <span className="truncate max-w-full sm:max-w-sm text-xs text-ink/70">
-                        {desc.extra}
-                      </span>
-                    )}
-                  </div>
-
-                  <time
-                    dateTime={entry.created_at}
-                    title={formatShortTimestamp(entry.created_at)}
-                    className="shrink-0 font-mono text-[11px] text-ink/65"
+                <li key={entry.id}>
+                  {showDay && (
+                    <div className="border-b border-line bg-black/20 px-5 py-2 font-mono text-[10.5px] uppercase tracking-[0.14em] text-fg-3">
+                      {label}
+                    </div>
+                  )}
+                  <div
+                    style={
+                      isInitial
+                        ? ({ "--stagger-index": Math.min(idx, 16) } as CSSProperties)
+                        : undefined
+                    }
+                    className={`${
+                      isInitial ? "synapse-stagger" : ""
+                    } ui-row flex items-start gap-3.5 border-b border-line px-5 py-3.5 last:border-b-0 min-w-0`}
                   >
-                    {now === null ? "" : formatRelativeTime(entry.created_at, now)}
-                  </time>
+                    <AgentAvatar name={desc.actor} color={entry.agent?.color} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-6">
+                        <span className="font-medium text-fg">{desc.actor}</span>
+                        <span className="text-fg-2">{desc.verb}</span>
+                        {desc.noteSlug && desc.target ? (
+                          <Link
+                            href={`/notes/${encodeURIComponent(desc.noteSlug)}`}
+                            className="ui-link truncate max-w-full sm:max-w-xs font-medium"
+                          >
+                            {desc.target}
+                          </Link>
+                        ) : null}
+                      </div>
+                      {desc.extra && (
+                        <p className="mt-0.5 truncate text-[13px] text-fg-3">{desc.extra}</p>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1.5 pt-0.5">
+                      <ActionBadge action={entry.action} />
+                      <time
+                        dateTime={entry.created_at}
+                        title={formatShortTimestamp(entry.created_at)}
+                        className="font-mono text-[11px] text-fg-3"
+                      >
+                        {now === null ? "" : formatRelativeTime(entry.created_at, now)}
+                      </time>
+                    </div>
+                  </div>
                 </li>
               );
             })}
-          </ul>
+          </ol>
         )}
-      </div>
+      </section>
     </div>
   );
 }

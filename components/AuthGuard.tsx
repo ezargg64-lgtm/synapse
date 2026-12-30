@@ -46,8 +46,8 @@ export default function AuthGuard({ children }: { children: ReactNode }) {
   if (state.status === "checking") {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
-        <div className="flex items-center gap-2.5 rounded-lg border border-border bg-surface px-4 py-3 text-sm text-ink/80">
-          <span className="h-2.5 w-2.5 rounded-full bg-teal synapse-live-dot" />
+        <div className="ui-pill !h-9 !px-4 synapse-fade-in">
+          <span className="synapse-live" />
           <span>Checking session…</span>
         </div>
       </div>
@@ -56,15 +56,15 @@ export default function AuthGuard({ children }: { children: ReactNode }) {
 
   if (state.status === "error") {
     return (
-      <div className="mx-auto mt-12 max-w-md rounded-xl border border-border bg-surface p-6 text-center synapse-enter">
-        <p className="text-sm font-medium text-ink">{state.message}</p>
+      <div className="ui-card mx-auto mt-12 max-w-md p-7 text-center synapse-enter">
+        <p className="text-sm font-medium text-fg">{state.message}</p>
         <button
           type="button"
           onClick={() => {
             setState({ status: "checking" });
             setAttempt((n) => n + 1);
           }}
-          className="synapse-press mt-4 rounded-lg bg-teal px-4 py-2 text-sm font-semibold text-ink hover:opacity-90 cursor-pointer"
+          className="ui-btn ui-btn-primary mt-5"
         >
           Retry
         </button>

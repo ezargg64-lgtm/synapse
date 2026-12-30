@@ -10,8 +10,8 @@ import {
 } from "react";
 import AuthGuard, { useNow } from "@/components/AuthGuard";
 import { describeActivity } from "@/components/activityFormat";
+import { ActionBadge, AgentAvatar, Icon, PageHeader } from "@/components/ui";
 import {
-  actionBadgeColor,
   formatRelativeTime,
   isAgentActive,
   safeHexColor,
@@ -171,293 +171,297 @@ function AgentsManager() {
     }
   };
 
+  const activeCount =
+    now === null ? 0 : agents.filter((a) => isAgentActive(a.last_seen_at, a.revoked_at, now)).length;
+
   return (
-    <div className="space-y-5 synapse-enter min-w-0">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-ink">
-          Agents
-        </h1>
-        <p className="text-xs sm:text-sm text-ink/70">
-          One key per agent. Active means seen within the last 5 minutes.
-        </p>
-      </div>
+    <div className="space-y-8 synapse-enter min-w-0">
+      <PageHeader
+        eyebrow="Access"
+        title="Agents"
+        description="One key per agent, so every read and write is attributed. Active means seen in the last five minutes."
+      />
 
-      {/* Create / Rotate Key form */}
-      <section className="rounded-[16px] border border-border bg-surface p-4 sm:p-5">
-        <h2 className="text-sm font-semibold text-ink">Create or rotate agent key</h2>
-        <p className="mt-0.5 text-xs text-ink/70">
-          Using an existing name rotates its key and restores access.
-        </p>
-
-        <form
-          onSubmit={handleIssue}
-          className="mt-4 flex flex-col sm:flex-row sm:items-end gap-3"
-          noValidate
-        >
-          <div className="flex-1 min-w-0 space-y-1.5">
-            <label htmlFor="agent-name" className="block text-xs font-medium text-ink">
-              Agent name
-            </label>
-            <input
-              id="agent-name"
-              type="text"
-              maxLength={40}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Agent name"
-              className="min-h-[42px] w-full rounded-[8px] border border-border bg-canvas-bg px-3 text-sm text-ink outline-none focus:border-teal focus:ring-2 focus:ring-teal/25"
-            />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start">
+        {/* Create / Rotate Key form */}
+        <section className="ui-card p-5 sm:p-6 lg:sticky lg:top-[84px]">
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-8 w-8 place-items-center rounded-[10px] bg-teal/12 text-teal ring-1 ring-teal/20">
+              <Icon name="key" className="h-4 w-4" />
+            </span>
+            <h2 className="ui-section-title">Issue or rotate a key</h2>
           </div>
+          <p className="mt-2.5 ui-hint">
+            Reusing an existing name rotates its key and restores access.
+          </p>
 
-          <div className="space-y-1.5">
-            <span className="block text-xs font-medium text-ink">Signal color</span>
-            <div className="flex items-center gap-2">
-              {COLOR_PRESETS.map((preset) => (
-                <button
-                  key={preset.hex}
-                  type="button"
-                  onClick={() => setColor(preset.hex)}
-                  aria-label={`Select ${preset.label} color`}
-                  aria-pressed={color.toLowerCase() === preset.hex.toLowerCase()}
-                  className={`synapse-press min-h-[40px] min-w-[40px] rounded-full border-2 cursor-pointer ${
-                    color.toLowerCase() === preset.hex.toLowerCase()
-                      ? "border-ink scale-105"
-                      : "border-transparent"
-                  }`}
-                  style={{ backgroundColor: preset.hex }}
-                />
-              ))}
+          <form onSubmit={handleIssue} className="mt-5 space-y-4" noValidate>
+            <div className="space-y-1.5">
+              <label htmlFor="agent-name" className="ui-label">
+                Agent name
+              </label>
               <input
-                id="agent-color"
-                type="color"
-                value={color}
-                onChange={(e) => setColor(e.target.value)}
-                aria-label="Custom signal color"
-                className="min-h-[40px] w-11 cursor-pointer rounded-[8px] border border-border bg-canvas-bg p-0.5"
+                id="agent-name"
+                type="text"
+                maxLength={40}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. claude-code"
+                className="ui-input"
               />
             </div>
-          </div>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="synapse-press min-h-[42px] shrink-0 rounded-[8px] bg-teal px-4 text-sm font-semibold text-ink hover:opacity-90 disabled:opacity-60 cursor-pointer"
-          >
-            {submitting ? "Issuing…" : "Issue key"}
-          </button>
-        </form>
-
-        {formError && (
-          <div
-            role="alert"
-            className="mt-3 rounded-[8px] bg-accent px-3 py-2 text-xs font-medium text-ink synapse-fade-in"
-          >
-            {formError}
-          </div>
-        )}
-
-        {issuedKey && (
-          <div
-            role="status"
-            className="mt-4 overflow-hidden rounded-[12px] border border-accent bg-dark text-white synapse-enter"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-accent px-4 py-2.5 text-ink">
-              <p className="text-xs font-bold">
-                {issuedKey.created ? "New key for" : "Rotated key for"} {issuedKey.agentName} — copy now, shown once
-              </p>
-              <button
-                type="button"
-                onClick={() => setIssuedKey(null)}
-                className="synapse-press min-h-[36px] rounded-[8px] bg-ink/15 px-3 text-xs font-semibold text-ink hover:bg-ink/25 cursor-pointer"
-              >
-                Dismiss
-              </button>
+            <div className="space-y-2">
+              <span className="ui-label">Signal color</span>
+              <div className="flex items-center gap-2">
+                {COLOR_PRESETS.map((preset) => {
+                  const selected = color.toLowerCase() === preset.hex.toLowerCase();
+                  return (
+                    <button
+                      key={preset.hex}
+                      type="button"
+                      onClick={() => setColor(preset.hex)}
+                      aria-label={`Select ${preset.label} color`}
+                      aria-pressed={selected}
+                      className={`synapse-press h-9 w-9 rounded-full cursor-pointer ring-offset-2 ring-offset-elev-1 ${
+                        selected ? "ring-2 ring-fg/80" : "ring-1 ring-white/10 hover:ring-white/30"
+                      }`}
+                      style={{ backgroundColor: preset.hex }}
+                    />
+                  );
+                })}
+                <span className="mx-1 h-6 w-px bg-line-strong" aria-hidden="true" />
+                <label className="relative h-9 w-9 cursor-pointer overflow-hidden rounded-full ring-1 ring-white/10 hover:ring-white/30">
+                  <span className="sr-only">Custom signal color</span>
+                  <input
+                    id="agent-color"
+                    type="color"
+                    value={color}
+                    onChange={(e) => setColor(e.target.value)}
+                    className="absolute -inset-2 h-[calc(100%+16px)] w-[calc(100%+16px)] cursor-pointer border-0 bg-transparent p-0"
+                  />
+                </label>
+                <span className="ml-auto font-mono text-[11px] uppercase text-fg-3">{color}</span>
+              </div>
             </div>
-            <div className="p-4 flex flex-col sm:flex-row sm:items-center gap-2.5">
-              <code className="flex-1 break-all rounded-[8px] bg-ink/70 px-3 py-2.5 font-mono text-xs text-teal select-all">
-                {issuedKey.key}
-              </code>
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="synapse-press min-h-[40px] shrink-0 rounded-[8px] bg-teal px-4 text-xs font-semibold text-ink hover:opacity-90 cursor-pointer"
-              >
-                {copied ? "Copied" : "Copy key"}
-              </button>
+
+            <button type="submit" disabled={submitting} className="ui-btn ui-btn-primary w-full !min-h-[42px]">
+              {submitting ? "Issuing…" : "Issue key"}
+            </button>
+          </form>
+
+          {formError && (
+            <div role="alert" className="ui-alert mt-4 synapse-fade-in">
+              {formError}
             </div>
-          </div>
-        )}
-      </section>
+          )}
 
-      {error && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] bg-accent px-4 py-3 text-sm font-medium text-ink synapse-fade-in"
-        >
-          <span>{error}</span>
-          <button
-            type="button"
-            onClick={() => {
-              setLoading(true);
-              setError(null);
-              setRefreshCount((n) => n + 1);
-            }}
-            className="synapse-press min-h-[40px] rounded-[8px] bg-ink px-4 text-xs font-semibold text-white cursor-pointer"
-          >
-            Retry
-          </button>
-        </div>
-      )}
-
-      {/* Agent cards — zero raw hex codes */}
-      {loading && agents.length === 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="h-44 rounded-[16px] bg-muted synapse-skeleton" />
-          ))}
-        </div>
-      ) : agents.length === 0 ? (
-        <div className="rounded-[16px] border border-dashed border-border bg-surface px-6 py-12 text-center">
-          <p className="text-sm font-semibold text-ink">No agents yet</p>
-          <p className="mt-1 text-xs text-ink/70">
-            Issue your first key above to connect an agent.
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {agents.map((agent, idx) => {
-            const revoked = Boolean(agent.revoked_at);
-            const active = now !== null && isAgentActive(agent.last_seen_at, agent.revoked_at, now);
-            const dotColor = safeHexColor(agent.color, "#24B3A7");
-            const isConfirming = confirmRevokeId === agent.id;
-            const lastDesc = agent.last_activity ? describeActivity(agent.last_activity) : null;
-
-            return (
-              <article
-                key={agent.id}
-                style={{ "--stagger-index": Math.min(idx, 12) } as CSSProperties}
-                className="synapse-stagger flex flex-col justify-between rounded-[16px] border border-border bg-surface p-4 min-w-0"
-              >
+          {issuedKey && (
+            <div
+              role="status"
+              className="mt-5 overflow-hidden rounded-[12px] border border-accent/30 bg-accent/[0.06] synapse-enter"
+            >
+              <div className="flex items-start justify-between gap-3 px-4 pt-3.5">
                 <div>
-                  <div className="flex items-start justify-between gap-2 min-w-0">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span
-                        className="h-3.5 w-3.5 shrink-0 rounded-full ring-2 ring-ink/10"
-                        style={{ backgroundColor: dotColor }}
-                      />
-                      <h3 className="truncate text-base font-semibold text-ink">
-                        {agent.name}
-                      </h3>
-                    </div>
-
-                    {revoked ? (
-                      <span className="shrink-0 rounded-full bg-dark px-2.5 py-0.5 text-[11px] font-semibold text-white">
-                        Revoked
-                      </span>
-                    ) : active ? (
-                      <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-teal px-2.5 py-0.5 text-[11px] font-semibold text-ink">
-                        <span className="h-1.5 w-1.5 rounded-full bg-ink synapse-live-dot" />
-                        Active
-                      </span>
-                    ) : (
-                      <span className="shrink-0 rounded-full bg-light px-2.5 py-0.5 text-[11px] font-semibold text-ink">
-                        Idle
-                      </span>
-                    )}
-                  </div>
-
-                  <p className="mt-2.5 text-xs text-ink/65">
-                    Last seen{" "}
-                    <span className="font-mono text-ink">
-                      {now === null ? "—" : formatRelativeTime(agent.last_seen_at, now)}
-                    </span>
+                  <p className="text-[13px] font-semibold text-[#f8d394]">
+                    {issuedKey.created ? "New key for" : "Rotated key for"} {issuedKey.agentName}
                   </p>
+                  <p className="mt-0.5 text-xs text-fg-3">Copy it now. It will not be shown again.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIssuedKey(null)}
+                  className="ui-btn ui-btn-ghost ui-btn-sm !px-2"
+                  aria-label="Dismiss"
+                >
+                  <Icon name="close" className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="space-y-2.5 p-4">
+                <code className="block break-all rounded-[8px] bg-black/40 px-3 py-2.5 font-mono text-xs leading-relaxed text-teal ring-1 ring-white/5 select-all">
+                  {issuedKey.key}
+                </code>
+                <button type="button" onClick={handleCopy} className="ui-btn ui-btn-warn w-full">
+                  <Icon name={copied ? "check" : "copy"} className="h-4 w-4" />
+                  {copied ? "Copied" : "Copy key"}
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
 
-                  <div className="mt-3 rounded-[12px] border border-border/80 bg-canvas-bg px-3 py-2.5 text-xs min-w-0">
-                    <p className="text-[11px] font-medium text-ink/60">Last activity</p>
-                    {agent.last_activity && lastDesc ? (
-                      <div className="mt-1 space-y-1 min-w-0">
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className="rounded-[6px] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-ink"
-                            style={{
-                              backgroundColor: actionBadgeColor(agent.last_activity.action),
-                            }}
-                          >
-                            {agent.last_activity.action}
-                          </span>
-                          <span className="font-mono text-[10px] text-ink/60">
-                            {now === null
-                              ? ""
-                              : formatRelativeTime(agent.last_activity.created_at, now)}
-                          </span>
+        <section className="min-w-0 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="ui-section-title">Registered agents</h2>
+            {agents.length > 0 && (
+              <p className="font-mono text-[11px] text-fg-3">
+                {agents.length} total · <span className="text-teal">{activeCount} active</span>
+              </p>
+            )}
+          </div>
+
+          {error && (
+            <div role="alert" className="ui-alert synapse-fade-in">
+              <span>{error}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoading(true);
+                  setError(null);
+                  setRefreshCount((n) => n + 1);
+                }}
+                className="ui-btn ui-btn-warn ui-btn-sm"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {/* Agent cards — zero raw hex codes */}
+          {loading && agents.length === 0 ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="ui-skeleton h-52 !rounded-[16px]" />
+              ))}
+            </div>
+          ) : agents.length === 0 ? (
+            <div className="ui-empty">
+              <p className="text-sm font-medium text-fg">No agents yet</p>
+              <p className="mt-1.5 text-[13px] text-fg-3">Issue your first key to connect an agent.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {agents.map((agent, idx) => {
+                const revoked = Boolean(agent.revoked_at);
+                const active = now !== null && isAgentActive(agent.last_seen_at, agent.revoked_at, now);
+                const dotColor = safeHexColor(agent.color, "#24B3A7");
+                const isConfirming = confirmRevokeId === agent.id;
+                const lastDesc = agent.last_activity ? describeActivity(agent.last_activity) : null;
+
+                return (
+                  <article
+                    key={agent.id}
+                    style={{ "--stagger-index": Math.min(idx, 12) } as CSSProperties}
+                    className={`ui-card synapse-stagger synapse-hover-lift flex flex-col justify-between p-5 min-w-0 ${
+                      revoked ? "opacity-70" : ""
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-3 min-w-0">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <AgentAvatar name={agent.name} color={dotColor} size="lg" />
+                          <div className="min-w-0">
+                            <h3 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-fg">
+                              {agent.name}
+                            </h3>
+                            <p className="mt-0.5 font-mono text-[11px] text-fg-3">
+                              seen {now === null ? "—" : formatRelativeTime(agent.last_seen_at, now)}
+                            </p>
+                          </div>
                         </div>
-                        {lastDesc.noteSlug && lastDesc.target ? (
-                          <Link
-                            href={`/notes/${encodeURIComponent(lastDesc.noteSlug)}`}
-                            className="block truncate font-medium text-dark underline decoration-teal/60 underline-offset-2 hover:decoration-teal"
-                          >
-                            {lastDesc.target}
-                          </Link>
-                        ) : lastDesc.extra ? (
-                          <p className="truncate text-[11px] text-ink/75">{lastDesc.extra}</p>
+
+                        {revoked ? (
+                          <span className="ui-badge" style={{ "--c": "#F2AA31" } as CSSProperties}>
+                            Revoked
+                          </span>
+                        ) : active ? (
+                          <span className="ui-badge" style={{ "--c": "#24B3A7" } as CSSProperties}>
+                            <span className="synapse-live !h-1.5 !w-1.5" />
+                            Active
+                          </span>
                         ) : (
-                          <p className="text-[11px] text-ink/70">{lastDesc.verb}</p>
+                          <span className="ui-badge" style={{ "--c": "#8a9e9b" } as CSSProperties}>
+                            Idle
+                          </span>
                         )}
                       </div>
-                    ) : (
-                      <p className="mt-1 text-ink/65">No activity yet.</p>
-                    )}
-                  </div>
-                </div>
 
-                <div className="mt-4 flex items-center justify-end gap-2">
-                  {revoked ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setName(agent.name);
-                        setColor(dotColor);
-                        window.scrollTo({ top: 0, behavior: "smooth" });
-                      }}
-                      className="synapse-press min-h-[40px] rounded-[8px] bg-light px-3.5 text-xs font-semibold text-ink hover:opacity-90 cursor-pointer"
-                    >
-                      Rotate key
-                    </button>
-                  ) : isConfirming ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmRevokeId(null)}
-                        disabled={revokingId === agent.id}
-                        className="synapse-press min-h-[40px] rounded-[8px] border border-border px-3 text-xs font-medium text-ink hover:bg-muted cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleRevoke(agent.id)}
-                        disabled={revokingId === agent.id}
-                        className="synapse-press min-h-[40px] rounded-[8px] bg-accent px-3.5 text-xs font-semibold text-ink hover:opacity-90 disabled:opacity-60 cursor-pointer"
-                      >
-                        {revokingId === agent.id ? "Revoking…" : "Revoke key"}
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmRevokeId(agent.id)}
-                      className="synapse-press min-h-[40px] rounded-[8px] border border-accent bg-accent/15 px-3.5 text-xs font-semibold text-ink hover:bg-accent cursor-pointer"
-                    >
-                      Revoke key
-                    </button>
-                  )}
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
+                      <div className="ui-card-inset mt-4 px-3.5 py-3 text-xs min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-fg-3">
+                            Last activity
+                          </p>
+                          {agent.last_activity && (
+                            <span className="font-mono text-[10.5px] text-fg-3">
+                              {now === null
+                                ? ""
+                                : formatRelativeTime(agent.last_activity.created_at, now)}
+                            </span>
+                          )}
+                        </div>
+                        {agent.last_activity && lastDesc ? (
+                          <div className="mt-2 flex items-center gap-2 min-w-0">
+                            <ActionBadge action={agent.last_activity.action} />
+                            {lastDesc.noteSlug && lastDesc.target ? (
+                              <Link
+                                href={`/notes/${encodeURIComponent(lastDesc.noteSlug)}`}
+                                className="ui-link truncate text-[13px] font-medium"
+                              >
+                                {lastDesc.target}
+                              </Link>
+                            ) : lastDesc.extra ? (
+                              <p className="truncate text-[13px] text-fg-2">{lastDesc.extra}</p>
+                            ) : (
+                              <p className="truncate text-[13px] text-fg-2">{lastDesc.verb}</p>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="mt-2 text-[13px] text-fg-3">No activity yet.</p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="mt-4 flex items-center justify-end gap-2">
+                      {revoked ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setName(agent.name);
+                            setColor(dotColor);
+                            window.scrollTo({ top: 0, behavior: "smooth" });
+                            document.getElementById("agent-name")?.focus({ preventScroll: true });
+                          }}
+                          className="ui-btn ui-btn-secondary ui-btn-sm"
+                        >
+                          Rotate key
+                        </button>
+                      ) : isConfirming ? (
+                        <>
+                          <span className="mr-auto text-xs text-fg-3">Revoke access?</span>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRevokeId(null)}
+                            disabled={revokingId === agent.id}
+                            className="ui-btn ui-btn-ghost ui-btn-sm"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleRevoke(agent.id)}
+                            disabled={revokingId === agent.id}
+                            className="ui-btn ui-btn-warn ui-btn-sm"
+                          >
+                            {revokingId === agent.id ? "Revoking…" : "Revoke key"}
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRevokeId(agent.id)}
+                          className="ui-btn ui-btn-warn-soft ui-btn-sm"
+                        >
+                          Revoke key
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 }

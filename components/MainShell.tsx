@@ -16,7 +16,7 @@ export default function MainShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <main className="flex-1 w-full mx-auto max-w-6xl px-3 sm:px-6 py-4 sm:py-6 min-w-0">
+    <main className="flex-1 w-full mx-auto max-w-6xl px-4 sm:px-6 pt-8 sm:pt-12 pb-16 min-w-0">
       {children}
     </main>
   );

@@ -12,9 +12,9 @@ import {
   isQaNoiseEntry,
   stripDuplicateLeadingHeading,
 } from "@/components/activityFormat";
+import { ActionBadge, AgentAvatar, Icon } from "@/components/ui";
 import {
   FOLDER_COLORS,
-  actionBadgeColor,
   folderColor,
   formatRelativeTime,
   safeHexColor,
@@ -31,11 +31,11 @@ const BrainGraph3D = dynamic(() => import("@/components/BrainGraph3D"), {
       className="flex h-full w-full items-center justify-center text-white"
       style={{
         background:
-          "radial-gradient(circle at 46% 48%, rgba(14, 68, 64, 0.96) 0%, rgba(8, 30, 28, 0.98) 42%, rgba(4, 9, 9, 1) 100%)",
+          "radial-gradient(56% 50% at 50% 46%, rgba(36, 179, 167, 0.12) 0%, transparent 68%), #060b0b",
       }}
     >
-      <div className="flex items-center gap-2.5 rounded-full border border-light/25 bg-[#061514]/75 px-4 py-2 text-xs text-white backdrop-blur-md">
-        <span className="h-2 w-2 rounded-full bg-teal synapse-live-dot" />
+      <div className="ui-pill !h-9 !px-4 backdrop-blur-md">
+        <span className="synapse-live" />
         Loading 3D brain…
       </div>
     </div>
@@ -264,15 +264,15 @@ function BrainDashboard() {
   }, []);
 
   return (
-    <div className="relative flex flex-col lg:block min-h-[100dvh] w-full text-white overflow-x-hidden">
+    <div className="relative flex flex-col lg:block min-h-[100dvh] w-full text-fg overflow-x-hidden">
       {/* Fullscreen 3D hologram stage (or flagged 2D fallback) */}
-      <div className="relative h-[58dvh] min-h-[360px] max-h-[540px] lg:fixed lg:inset-0 lg:h-auto lg:max-h-none w-full pt-[98px] sm:pt-[56px] lg:pt-0">
+      <div className="relative h-[58dvh] min-h-[360px] max-h-[540px] lg:fixed lg:inset-0 lg:h-auto lg:max-h-none w-full pt-[108px] sm:pt-[60px] lg:pt-0">
         <div className="holo-stage absolute inset-0">
           <div className="relative z-[2] h-full w-full">
             {loading && !graph ? (
               <div className="flex h-full w-full items-center justify-center">
-                <div className="flex items-center gap-2.5 rounded-full border border-teal/25 bg-[#04100f]/75 px-4 py-2 text-xs text-white backdrop-blur-md">
-                  <span className="h-2 w-2 rounded-full bg-teal synapse-live-dot" />
+                <div className="ui-pill !h-9 !px-4 backdrop-blur-md">
+                  <span className="synapse-live" />
                   Loading brain graph…
                 </div>
               </div>
@@ -300,7 +300,7 @@ function BrainDashboard() {
         {error && (
           <div
             role="alert"
-            className="absolute top-[106px] sm:top-[68px] left-3 right-3 lg:right-auto lg:max-w-md z-30 flex flex-wrap items-center justify-between gap-3 rounded-[12px] bg-accent px-4 py-3 text-sm font-medium text-ink shadow-lg synapse-fade-in"
+            className="ui-alert absolute top-[118px] sm:top-[76px] left-3 right-3 lg:left-5 lg:right-auto lg:max-w-md z-30 !bg-[rgba(30,22,8,0.88)] backdrop-blur-xl shadow-lg synapse-fade-in"
           >
             <span>{error}</span>
             <button
@@ -310,7 +310,7 @@ function BrainDashboard() {
                 setError(null);
                 setRefreshCount((n) => n + 1);
               }}
-              className="synapse-press min-h-[40px] sm:min-h-[34px] rounded-[8px] bg-ink px-3.5 text-xs font-semibold text-white cursor-pointer"
+              className="ui-btn ui-btn-warn ui-btn-sm"
             >
               Retry
             </button>
@@ -319,20 +319,34 @@ function BrainDashboard() {
 
         {/* Desktop floating bottom-left legend & view controls */}
         <div className="hidden lg:flex fixed bottom-5 left-5 z-20 flex-col gap-2">
-          <div className="synapse-glass rounded-[12px] px-3.5 py-3 text-xs text-white min-w-[200px]">
-            <div className="flex flex-col gap-1.5">
+          <div className="synapse-glass rounded-[14px] px-4 py-3.5 text-xs min-w-[210px]">
+            <p className="mb-2.5 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-3">Folders</p>
+            <div className="flex flex-col gap-2">
               {folderEntries.map(([folder, color]) => (
-                <div key={folder} className="flex items-center gap-2 capitalize">
+                <div key={folder} className="flex items-center gap-2.5 capitalize">
                   <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: color }}
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: color, boxShadow: `0 0 10px ${color}` }}
                   />
-                  <span className="text-white/90">{folder}</span>
+                  <span className="text-fg-2">{folder}</span>
                 </div>
               ))}
             </div>
-            <div className="mt-2.5 pt-2 border-t border-light/15 text-[11px] text-white/70 font-mono">
-              {graph ? `${graph.nodes.length} notes · ${graph.edges.length} links` : "Loading…"}
+            <div className="mt-3 flex items-baseline gap-3 border-t border-line pt-3 font-mono">
+              {graph ? (
+                <>
+                  <span>
+                    <span className="text-sm text-fg">{graph.nodes.length}</span>{" "}
+                    <span className="text-[10.5px] text-fg-3">notes</span>
+                  </span>
+                  <span>
+                    <span className="text-sm text-fg">{graph.edges.length}</span>{" "}
+                    <span className="text-[10.5px] text-fg-3">links</span>
+                  </span>
+                </>
+              ) : (
+                <span className="text-[11px] text-fg-3">Loading…</span>
+              )}
             </div>
           </div>
 
@@ -340,31 +354,35 @@ function BrainDashboard() {
             <button
               type="button"
               onClick={handleResetView}
-              className="synapse-press synapse-glass min-h-[36px] rounded-[8px] px-3 text-xs font-medium text-white/90 hover:text-white hover:border-teal/60 cursor-pointer"
+              className="ui-btn ui-btn-sm synapse-glass !min-h-[34px] text-fg-2 hover:text-fg"
             >
+              <Icon name="reset" className="h-3.5 w-3.5" />
               Reset view
             </button>
             <button
               type="button"
               onClick={() => setUse2DFallback((v) => !v)}
               disabled={webglFailed}
-              className="synapse-press synapse-glass min-h-[36px] rounded-[8px] px-3 text-xs font-medium text-white/85 hover:text-white hover:border-teal/60 disabled:opacity-50 cursor-pointer"
+              className="ui-btn ui-btn-sm synapse-glass !min-h-[34px] text-fg-2 hover:text-fg"
               title={webglFailed ? "WebGL unavailable — using 2D fallback" : "Toggle 2D fallback"}
             >
-              {showing2D ? "2D fallback" : "Switch to 2D"}
+              {showing2D ? "Switch to 3D" : "Switch to 2D"}
             </button>
           </div>
         </div>
       </div>
 
       {/* Desktop floating right liquid-glass drawer: Activity or Note Preview */}
-      <aside className="hidden lg:flex fixed top-[72px] right-5 bottom-5 z-20 w-[320px] flex-col rounded-[16px] synapse-glass overflow-hidden">
+      <aside className="hidden lg:flex fixed top-[76px] right-5 bottom-5 z-20 w-[340px] flex-col rounded-[18px] synapse-glass overflow-hidden">
         {selectedNode ? (
           <div className="flex h-full flex-col min-h-0 synapse-fade-in">
-            <div className="flex items-center justify-between gap-2 border-b border-light/15 px-4 py-3">
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-white/85 capitalize">
+            <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+              <span
+                className="ui-badge"
+                style={{ "--c": folderColor(selectedNode.folder) } as CSSProperties}
+              >
                 <span
-                  className="h-2.5 w-2.5 rounded-full"
+                  className="h-1.5 w-1.5 rounded-full"
                   style={{ backgroundColor: folderColor(selectedNode.folder) }}
                 />
                 {selectedNode.folder}
@@ -372,30 +390,31 @@ function BrainDashboard() {
               <button
                 type="button"
                 onClick={handleClosePreview}
-                className="synapse-press min-h-[32px] rounded-[8px] border border-light/25 px-2.5 text-xs font-medium text-white hover:bg-white/10 cursor-pointer"
+                className="ui-btn ui-btn-ghost ui-btn-sm !px-2"
+                aria-label="Close preview"
               >
-                Close
+                <Icon name="close" className="h-4 w-4" />
               </button>
             </div>
 
             <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 min-h-0">
               <div>
-                <h2 className="text-lg font-semibold leading-snug tracking-tight text-white">
+                <h2 className="text-xl font-semibold leading-tight tracking-[-0.025em] text-fg">
                   {selectedNode.title}
                 </h2>
-                <p className="mt-1 text-xs text-white/65">
+                <p className="mt-1.5 font-mono text-[11px] text-fg-3">
                   {selectedNode.linksIn} incoming {selectedNode.linksIn === 1 ? "link" : "links"}
                 </p>
               </div>
 
               {noteLoading ? (
                 <div className="space-y-2">
-                  <div className="h-4 w-3/4 rounded-[8px] bg-white/10 synapse-skeleton" />
-                  <div className="h-4 w-full rounded-[8px] bg-white/10 synapse-skeleton" />
-                  <div className="h-4 w-5/6 rounded-[8px] bg-white/10 synapse-skeleton" />
+                  <div className="ui-skeleton h-3.5 w-3/4" />
+                  <div className="ui-skeleton h-3.5 w-full" />
+                  <div className="ui-skeleton h-3.5 w-5/6" />
                 </div>
               ) : noteError ? (
-                <div role="alert" className="rounded-[12px] bg-accent px-3 py-2.5 text-xs font-medium text-ink">
+                <div role="alert" className="ui-alert !text-xs">
                   {noteError}
                 </div>
               ) : noteDetail ? (
@@ -412,11 +431,11 @@ function BrainDashboard() {
                   </div>
 
                   {noteDetail.backlinks.length > 0 && (
-                    <div className="pt-3 border-t border-light/15 space-y-2">
-                      <h3 className="text-xs font-semibold text-white/80">
-                        Referenced by ({noteDetail.backlinks.length})
+                    <div className="pt-4 border-t border-line space-y-2">
+                      <h3 className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg-3">
+                        Referenced by · {noteDetail.backlinks.length}
                       </h3>
-                      <ul className="space-y-1.5">
+                      <ul className="-mx-1.5 space-y-0.5">
                         {noteDetail.backlinks.map((bl) => (
                           <li key={bl.slug}>
                             <button
@@ -425,10 +444,10 @@ function BrainDashboard() {
                                 const match = graph?.nodes.find((n) => n.slug === bl.slug);
                                 if (match) setSelectedNode(match);
                               }}
-                              className="synapse-press flex w-full items-center gap-2 rounded-[8px] border border-light/20 bg-white/5 px-2.5 py-2 text-left text-xs text-white/90 hover:border-teal/60 cursor-pointer"
+                              className="synapse-press flex w-full min-h-[34px] items-center gap-2.5 rounded-[8px] px-2 text-left text-[13px] text-fg-2 hover:bg-white/[0.06] hover:text-fg cursor-pointer"
                             >
                               <span
-                                className="h-2 w-2 shrink-0 rounded-full"
+                                className="h-1.5 w-1.5 shrink-0 rounded-full"
                                 style={{ backgroundColor: folderColor(bl.folder) }}
                               />
                               <span className="truncate">{bl.title}</span>
@@ -442,23 +461,24 @@ function BrainDashboard() {
               ) : null}
             </div>
 
-            <div className="border-t border-light/15 px-4 py-3">
+            <div className="border-t border-line p-3">
               <Link
                 href={`/notes/${encodeURIComponent(selectedNode.slug)}`}
-                className="synapse-press flex min-h-[40px] w-full items-center justify-center rounded-[8px] bg-teal px-3 text-xs font-semibold text-ink hover:opacity-90"
+                className="ui-btn ui-btn-primary w-full"
               >
                 Open full note
+                <Icon name="external" className="h-3.5 w-3.5" />
               </Link>
             </div>
           </div>
         ) : (
           <div className="flex h-full flex-col min-h-0">
-            <div className="flex items-center justify-between gap-2 border-b border-light/15 px-4 py-3">
-              <h2 className="text-sm font-semibold text-white">Activity</h2>
-              <Link
-                href="/activity"
-                className="synapse-press rounded-[8px] border border-light/25 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-white/90 hover:bg-white/10"
-              >
+            <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+              <div className="flex items-center gap-2">
+                <span className="synapse-live" />
+                <h2 className="text-sm font-semibold tracking-[-0.01em] text-fg">Live activity</h2>
+              </div>
+              <Link href="/activity" className="ui-btn ui-btn-ghost ui-btn-sm !min-h-[28px]">
                 View all
               </Link>
             </div>
@@ -467,15 +487,15 @@ function BrainDashboard() {
               {loading && cleanActivity.length === 0 ? (
                 <div className="space-y-2">
                   {[0, 1, 2, 3, 4].map((i) => (
-                    <div key={i} className="h-14 rounded-[12px] bg-white/10 synapse-skeleton" />
+                    <div key={i} className="ui-skeleton h-14 !rounded-[12px]" />
                   ))}
                 </div>
               ) : cleanActivity.length === 0 ? (
-                <div className="rounded-[12px] border border-dashed border-light/25 px-3 py-8 text-center text-xs text-white/70">
+                <div className="ui-empty !py-10 text-xs text-fg-3">
                   No agent activity yet.
                 </div>
               ) : (
-                <ul className="space-y-2">
+                <ul className="space-y-1">
                   {cleanActivity.slice(0, 8).map((entry, idx) => {
                     const desc = describeActivity(entry);
                     const isLatest = idx === 0;
@@ -483,49 +503,42 @@ function BrainDashboard() {
                       <li
                         key={entry.id}
                         style={{ "--stagger-index": Math.min(idx, 8) } as CSSProperties}
-                        className={`synapse-stagger rounded-[12px] border px-3 py-2.5 text-xs ${
+                        className={`synapse-stagger flex items-start gap-3 rounded-[12px] px-2.5 py-2.5 text-xs ${
                           isLatest
-                            ? "border-accent/65 bg-accent/14"
-                            : "border-light/18 bg-white/[0.04]"
+                            ? "bg-white/[0.05] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+                            : ""
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span
-                              className="h-2 w-2 shrink-0 rounded-full"
-                              style={{
-                                backgroundColor: safeHexColor(entry.agent?.color, "#7CB3AE"),
-                              }}
-                            />
-                            <span className="truncate font-semibold text-white">
-                              {desc.actor}
+                        <AgentAvatar name={desc.actor} color={entry.agent?.color} size="sm" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-[13px] font-medium text-fg">{desc.actor}</span>
+                            <span className="shrink-0 font-mono text-[10.5px] text-fg-3">
+                              {now === null ? "" : formatRelativeTime(entry.created_at, now)}
                             </span>
                           </div>
-                          <span className="shrink-0 font-mono text-[10px] text-white/60">
-                            {now === null ? "" : formatRelativeTime(entry.created_at, now)}
-                          </span>
+                          <p className="mt-0.5 leading-snug text-fg-2">
+                            {desc.verb}
+                            {desc.target ? (
+                              <>
+                                {" "}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!desc.noteSlug) return;
+                                    const match = graph?.nodes.find((n) => n.slug === desc.noteSlug);
+                                    if (match) setSelectedNode(match);
+                                  }}
+                                  className="font-medium text-[#7fe0d6] hover:underline underline-offset-2 cursor-pointer text-left"
+                                >
+                                  {desc.target}
+                                </button>
+                              </>
+                            ) : desc.extra ? (
+                              <span className="text-fg-3"> {desc.extra}</span>
+                            ) : null}
+                          </p>
                         </div>
-                        <p className="mt-1 text-white/85 leading-snug">
-                          {desc.verb}
-                          {desc.target ? (
-                            <>
-                              {" "}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (!desc.noteSlug) return;
-                                  const match = graph?.nodes.find((n) => n.slug === desc.noteSlug);
-                                  if (match) setSelectedNode(match);
-                                }}
-                                className="font-medium text-teal hover:underline cursor-pointer text-left"
-                              >
-                                {desc.target}
-                              </button>
-                            </>
-                          ) : desc.extra ? (
-                            <span className="text-white/75"> {desc.extra}</span>
-                          ) : null}
-                        </p>
                       </li>
                     );
                   })}
@@ -537,33 +550,30 @@ function BrainDashboard() {
       </aside>
 
       {/* Mobile bottom sheet: controls + latest activity + readable note list below graph */}
-      <section className="lg:hidden relative z-10 flex-1 rounded-t-[16px] synapse-glass border-x-0 border-b-0 px-4 pt-3 pb-8 space-y-4">
-        <div className="mx-auto h-1 w-10 rounded-full bg-light/35" aria-hidden="true" />
+      <section className="lg:hidden relative z-10 flex-1 -mt-4 rounded-t-[20px] synapse-glass border-x-0 border-b-0 px-4 pt-3 pb-10 space-y-5">
+        <div className="mx-auto h-1 w-10 rounded-full bg-white/15" aria-hidden="true" />
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-white/85">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3 text-xs text-fg-2">
             {folderEntries.map(([folder, color]) => (
               <span key={folder} className="inline-flex items-center gap-1.5 capitalize">
-                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} />
+                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
                 {folder}
               </span>
             ))}
           </div>
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleResetView}
-              className="synapse-press min-h-[40px] rounded-[8px] border border-light/25 bg-white/5 px-3 text-xs font-medium text-white cursor-pointer"
-            >
+            <button type="button" onClick={handleResetView} className="ui-btn ui-btn-secondary ui-btn-sm !min-h-[36px]">
+              <Icon name="reset" className="h-3.5 w-3.5" />
               Reset
             </button>
             <button
               type="button"
               onClick={() => setUse2DFallback((v) => !v)}
               disabled={webglFailed}
-              className="synapse-press min-h-[40px] rounded-[8px] border border-light/25 bg-white/5 px-3 text-xs font-medium text-white cursor-pointer disabled:opacity-50"
+              className="ui-btn ui-btn-secondary ui-btn-sm !min-h-[36px]"
             >
-              {showing2D ? "2D" : "3D"}
+              {showing2D ? "3D" : "2D"}
             </button>
           </div>
         </div>
@@ -572,58 +582,43 @@ function BrainDashboard() {
           const latest = cleanActivity[0];
           const desc = describeActivity(latest);
           return (
-            <div className="rounded-[12px] border border-accent/65 bg-accent/14 px-3.5 py-2.5 text-xs text-white">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 font-semibold min-w-0">
-                  <span
-                    className="h-2 w-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: safeHexColor(latest.agent?.color, "#F2AA31") }}
-                  />
-                  <span className="truncate">
-                    {desc.actor} {desc.verb} {desc.target ?? desc.extra ?? ""}
-                  </span>
-                </span>
-                <span
-                  className="shrink-0 rounded-[6px] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-ink"
-                  style={{ backgroundColor: actionBadgeColor(latest.action) }}
-                >
-                  {latest.action}
-                </span>
-              </div>
+            <div className="ui-card-inset flex items-center gap-3 px-3 py-2.5 text-xs">
+              <AgentAvatar name={desc.actor} color={latest.agent?.color} size="sm" />
+              <span className="min-w-0 flex-1 truncate text-fg-2">
+                <span className="font-medium text-fg">{desc.actor}</span> {desc.verb}{" "}
+                {desc.target ?? desc.extra ?? ""}
+              </span>
+              <ActionBadge action={latest.action} />
             </div>
           );
         })()}
 
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-white">Notes in graph</h2>
-            <span className="font-mono text-xs text-white/65">
+            <h2 className="text-sm font-semibold tracking-[-0.01em] text-fg">Notes in graph</h2>
+            <span className="font-mono text-[11px] text-fg-3">
               {graph ? `${graph.nodes.length} notes · ${graph.edges.length} links` : ""}
             </span>
           </div>
 
           {sortedNotes.length === 0 && !loading ? (
-            <p className="rounded-[12px] border border-dashed border-light/25 px-3 py-6 text-center text-xs text-white/70">
-              No notes yet.
-            </p>
+            <p className="ui-empty !py-8 text-xs text-fg-3">No notes yet.</p>
           ) : (
-            <ul className="divide-y divide-light/15 overflow-hidden rounded-[12px] border border-light/18 bg-white/[0.03]">
+            <ul className="ui-card divide-y divide-line overflow-hidden">
               {sortedNotes.map((node) => (
                 <li key={node.slug}>
                   <Link
                     href={`/notes/${encodeURIComponent(node.slug)}`}
-                    className="synapse-press flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2.5 text-sm text-white active:bg-white/10"
+                    className="synapse-press flex min-h-[50px] items-center justify-between gap-3 px-4 py-2.5 text-sm text-fg active:bg-white/[0.06]"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0">
                       <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        className="h-2 w-2 shrink-0 rounded-full"
                         style={{ backgroundColor: folderColor(node.folder) }}
                       />
                       <span className="truncate font-medium">{node.title}</span>
                     </div>
-                    <span className="shrink-0 font-mono text-xs text-white/65">
-                      {node.linksIn} in
-                    </span>
+                    <span className="shrink-0 font-mono text-[11px] text-fg-3">{node.linksIn} in</span>
                   </Link>
                 </li>
               ))}
