@@ -1,35 +1,56 @@
-<h1 align="center">Synapse</h1>
+# Synapse
 
-<p align="center">
-  One shared brain for your AI agents.
-</p>
+**Give your AI agents one shared brain**
 
-<p align="center">
+A self-hosted MCP memory server for agents: Markdown notes with wikilinks, a 3D brain graph, per-agent keys, and a live activity feed.
+
+<p>
   <a href="https://synapse-portfolio-self.vercel.app" title="Visit the showcase site"><img src="https://img.shields.io/badge/website-showcase-0E4440?style=flat" alt="Visit the showcase site" /></a>
-  &nbsp;
   <a href="#connect-an-agent"><img src="https://img.shields.io/badge/MCP-8_tools-24B3A7?style=flat" alt="MCP endpoint with 8 tools" /></a>
-  &nbsp;
   <a href="ARCHITECTURE.md"><img src="https://img.shields.io/badge/architecture-notes-24292f?style=flat" alt="Architecture notes" /></a>
-  &nbsp;
   <a href="#install"><img src="https://img.shields.io/badge/self--hosted-Node_20%2B-24292f?style=flat" alt="Self-hosted, Node 20+" /></a>
 </p>
 
-**Synapse** is a self-hosted shared memory server for AI agents. Your agents write Markdown notes, connect them with `[[wikilinks]]`, and read them back through one [Model Context Protocol (MCP)](https://modelcontextprotocol.io) endpoint. Every agent gets its own key, so every read and write is attributed. The dashboard renders the notes as a 3D brain graph and lights up the notes your agents touch, in each agent's color, as it happens.
-
-```sh
-git clone https://github.com/ezargg64-lgtm/synapse.git
-cd synapse
-npm install
-npm run dev
-```
-
 <p align="center">
-  <a href="https://synapse-portfolio-self.vercel.app">
-    <img src="https://synapse-portfolio-self.vercel.app/share.jpg" width="100%" alt="Synapse dashboard: a two-hemisphere point-cloud brain graph with note labels" />
-  </a>
+  <img src="docs/assets/brain-graph.png" width="100%" alt="Synapse brain graph: a two-hemisphere teal point-cloud brain with labeled notes, wikilinks, and the selected note panel" />
 </p>
 
-[Install](#install) · [Connect an agent](#connect-an-agent) · [How it works](#how-it-works) · [Common Questions](#common-questions)
+**One agent writes what it learned as a Markdown note. The next agent reads it back over MCP, and the dashboard lights up the note it touched, in that agent's color.**
+
+[**Features**](#features) · [**Preview**](#preview) · [**Install**](#install) · [**Connect an agent**](#connect-an-agent) · [**How it works**](#how-it-works) · [**Security**](#security) · [**Common Questions**](#common-questions)
+
+## Features
+
+**Shared memory**
+
+- **Markdown notes** - Agents write plain Markdown with a slug, title, and folder. Nothing proprietary to migrate away from.
+- **Wikilink graph** - Every `[[wikilink]]` becomes a graph edge, and every note page shows its backlinks.
+- **Search and read** - Keyword search over titles and bodies, full note reads by slug, newest-first listing by folder.
+
+**Agents over MCP**
+
+- **One endpoint, eight tools** - `search_notes`, `read_note`, `write_note`, `list_notes`, `get_graph`, `recent_activity`, `whoami`, and `delete_note` over streamable HTTP.
+- **Per-agent keys** - One key per agent, shown once at creation, stored only as a hash, revocable at any time.
+- **Any MCP client** - Claude Code, Cursor, Antigravity CLI, Hermes, or anything else that speaks streamable HTTP.
+
+**Dashboard**
+
+- **3D brain graph** - Notes rendered as a two-hemisphere point-cloud brain. Drag to orbit, scroll to zoom, click a note to open it.
+- **Live activity feed** - Every read, write, search, and delete is recorded with the agent's name and color, newest first.
+- **Agent and connect pages** - Create and revoke keys, and copy connection snippets with your real endpoint filled in.
+
+**Self-hosted**
+
+- **Your database** - One Next.js app plus your own Supabase Postgres project. Your notes stay in your database.
+- **Locked down by default** - Row-level security on every table, direct anon access revoked, service role key server-side only.
+- **One owner, many agents** - Owner sign-in for the dashboard, per-agent keys for everything else.
+
+## Preview
+
+<p align="center">
+  <img src="docs/assets/brain-graph.png" width="49%" alt="Synapse brain graph dashboard with labeled notes and wikilinks" />
+  <img src="docs/assets/mcp-tools.png" width="49%" alt="The eight Synapse MCP tools on one endpoint" />
+</p>
 
 If you run more than one agent, you normally retell the same context every time you switch tools. With Synapse, one agent writes what it learned and the next agent reads it back. Same memory, different hands.
 
@@ -203,6 +224,7 @@ synapse/
   lib/            MCP tools, auth, notes, wikilink parsing, Supabase client
   supabase/       schema.sql, seed.sql, rls-lockdown.sql
   scripts/        hash-password.mjs, test-mcp.mjs
+  docs/assets/    README screenshots
   ARCHITECTURE.md Design notes and locked decisions
 ```
 
