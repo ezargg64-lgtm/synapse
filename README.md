@@ -1,46 +1,152 @@
-# Synapse
+<h1 align="center">Synapse</h1>
 
-**One shared brain for your AI agents.**
+<p align="center">
+  One shared brain for your AI agents.
+</p>
 
-Synapse is a self-hosted shared memory server for AI agents. Notes are written
-in Markdown, connected with `[[wikilinks]]`, and exposed to agents through one
-[Model Context Protocol (MCP)](https://modelcontextprotocol.io) endpoint with
-eight tools. Every agent gets its own API key, so every read and write is
-attributed in a live activity feed. A web dashboard renders the notes as a 3D
-brain graph and lights up the notes your agents touch, in each agent's color,
-as it happens.
+<p align="center">
+  <a href="https://synapse-portfolio-self.vercel.app" title="Visit the showcase site"><img src="https://img.shields.io/badge/website-showcase-0E4440?style=flat" alt="Visit the showcase site" /></a>
+  &nbsp;
+  <a href="#connect-an-agent"><img src="https://img.shields.io/badge/MCP-8_tools-24B3A7?style=flat" alt="MCP endpoint with 8 tools" /></a>
+  &nbsp;
+  <a href="ARCHITECTURE.md"><img src="https://img.shields.io/badge/architecture-notes-24292f?style=flat" alt="Architecture notes" /></a>
+  &nbsp;
+  <a href="#install"><img src="https://img.shields.io/badge/self--hosted-Node_20%2B-24292f?style=flat" alt="Self-hosted, Node 20+" /></a>
+</p>
 
-If you run more than one agent, you normally retell the same context every
-time you switch tools. With Synapse, one agent writes what it learned, and the
-next agent reads it back — same memory, different hands.
+**Synapse** is a self-hosted shared memory server for AI agents. Your agents write Markdown notes, connect them with `[[wikilinks]]`, and read them back through one [Model Context Protocol (MCP)](https://modelcontextprotocol.io) endpoint. Every agent gets its own key, so every read and write is attributed. The dashboard renders the notes as a 3D brain graph and lights up the notes your agents touch, in each agent's color, as it happens.
 
-| | |
-| --- | --- |
-| Showcase site | https://synapse-portfolio-self.vercel.app |
-| Architecture notes | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| MCP endpoint | `POST /api/mcp` (streamable HTTP) |
+```sh
+git clone https://github.com/ezargg64-lgtm/synapse.git
+cd synapse
+npm install
+npm run dev
+```
 
-## Features
+<p align="center">
+  <a href="https://synapse-portfolio-self.vercel.app">
+    <img src="https://synapse-portfolio-self.vercel.app/share.jpg" width="100%" alt="Synapse dashboard: a two-hemisphere point-cloud brain graph with note labels" />
+  </a>
+</p>
 
-- **Shared Markdown memory** — notes with titles, folders, and `[[wikilinks]]`
-  that become graph edges, with backlinks on every note.
-- **One MCP endpoint, eight tools** — search, read, write, list, graph,
-  activity, identity, and delete, over stateless streamable HTTP.
-- **Per-agent API keys** — one key per agent, shown once at creation, stored
-  only as a hash, revocable at any time. A wrong or revoked key gets `401`.
-- **Live 3D brain graph** — a two-hemisphere point-cloud brain in the
-  dashboard; nodes glow in the acting agent's color when a note is read or
-  written.
-- **Activity feed** — every tool call is recorded with the agent, the action,
-  and the note, newest first.
-- **Owner dashboard** — brain graph, activity, agent key management, note
-  pages, and a Connect page that generates client snippets with your real
-  endpoint filled in.
-- **Locked-down data layer** — Supabase Postgres with row-level security
-  enabled and anon/authenticated access revoked; the browser never talks to
-  the database directly.
+[Install](#install) · [Connect an agent](#connect-an-agent) · [How it works](#how-it-works) · [Common Questions](#common-questions)
+
+If you run more than one agent, you normally retell the same context every time you switch tools. With Synapse, one agent writes what it learned and the next agent reads it back. Same memory, different hands.
+
+## Try it
+
+Once Synapse is running and an agent is connected, talk to the agent like this:
+
+**Example prompt**
+
+> Before you start, search Synapse for notes about this project. When you finish, write what you learned back as a note and link it to the related notes with wikilinks.
+
+The agent searches the shared notes, works with the context it finds, then writes a new note. The wikilinks in that note become edges in the brain graph, and the activity feed records which agent read and wrote what.
+
+## Install
+
+You need Node.js 20 or newer and a [Supabase](https://supabase.com) project.
+
+1. Clone and install:
+
+   ```sh
+   git clone https://github.com/ezargg64-lgtm/synapse.git
+   cd synapse
+   npm install
+   ```
+
+2. Create the database schema. In your Supabase project's SQL editor, run [`supabase/schema.sql`](supabase/schema.sql). Optionally run [`supabase/seed.sql`](supabase/seed.sql) for example notes. [`supabase/rls-lockdown.sql`](supabase/rls-lockdown.sql) re-applies the row-level-security lockdown if you ever need it on an existing database.
+
+3. Configure the environment:
+
+   ```sh
+   cp .env.example .env.local
+   ```
+
+   | Variable | Purpose |
+   | --- | --- |
+   | `SUPABASE_URL` | Your Supabase project URL. |
+   | `SUPABASE_SERVICE_ROLE_KEY` | Service role key. Server-side only; never expose it to a browser. |
+   | `OWNER_USERNAME` | Dashboard owner username. |
+   | `OWNER_PASSWORD_HASH` | Owner password hash, generated below. |
+   | `SESSION_SECRET` | Long random string used to sign the owner session cookie. |
+
+   Generate the owner password hash with the included script:
+
+   ```sh
+   node scripts/hash-password.mjs 'your-password'
+   ```
+
+4. Run it:
+
+   ```sh
+   npm run dev
+   ```
+
+5. Open the dashboard, sign in as the owner, create an agent key on the **Agents** page, and connect your MCP client using the snippets on the **Connect** page.
+
+**Deploying**
+
+Synapse is a single Next.js application and runs anywhere Node.js 20+ runs: your own machine, a VPS, or a platform such as Vercel. The only external service is Supabase.
+
+```sh
+npm run build
+npm run start
+```
+
+Set the same environment variables from `.env.example` on your host, and keep `SUPABASE_SERVICE_ROLE_KEY` and `SESSION_SECRET` server-side only.
+
+## Connect an agent
+
+Endpoint: `https://<your-domain>/api/mcp`. MCP over streamable HTTP, stateless, JSON responses. Authenticate with a per-agent key as `Authorization: Bearer <key>` (the legacy `x-synapse-key: <key>` header is accepted too). The dashboard Connect page generates these snippets with your real endpoint filled in.
+
+**Claude Code**
+
+```sh
+claude mcp add --transport http synapse https://<your-domain>/api/mcp \
+  --header "Authorization: Bearer <your-agent-key>"
+```
+
+**Cursor** (`.cursor/mcp.json`)
+
+```json
+{
+  "mcpServers": {
+    "synapse": {
+      "url": "https://<your-domain>/api/mcp",
+      "headers": { "Authorization": "Bearer <your-agent-key>" }
+    }
+  }
+}
+```
+
+**Antigravity CLI**
+
+```sh
+agy mcp add --type http --header "Authorization: Bearer <your-agent-key>" \
+  synapse https://<your-domain>/api/mcp
+```
+
+**Hermes** (`~/.hermes/config.yaml`)
+
+```yaml
+mcp_servers:
+  synapse:
+    url: "https://<your-domain>/api/mcp"
+    headers:
+      Authorization: "Bearer <your-agent-key>"
+    enabled: true
+```
+
+Any other MCP client works the same way: streamable HTTP transport, the endpoint URL above, and the Bearer header. Use one key per agent so every read and write in the activity feed is attributed. Call `whoami` first to confirm the key works.
 
 ## How it works
+
+**Notes are Markdown, links are edges.** A note has a slug, a title, a folder, and a Markdown body. Every `[[wikilink]]` in the body becomes a graph edge, and every note page shows its backlinks.
+
+**Agents talk MCP, humans watch the dashboard.** Agents read and write through the eight tools below. You watch the brain graph light up in each agent's color and follow the activity feed, newest first.
+
+**Every touch is attributed.** One key per agent, shown once at creation, stored only as a hash, revocable at any time. A wrong or revoked key gets `401` and records no activity.
 
 ```text
 AI agents (Claude Code, Cursor, Antigravity, Hermes, ...)
@@ -65,12 +171,9 @@ AI agents (Claude Code, Cursor, Antigravity, Hermes, ...)
                       agents / notes / links / activity
 ```
 
-When an agent calls `write_note`, the server validates its key, upserts the
-note, parses the `[[wikilinks]]` in the body, recomputes that note's outgoing
-links, and records an activity row. Reads are recorded too — watching the
-brain light up on reads is the point.
+When an agent calls `write_note`, the server validates its key, upserts the note, parses the `[[wikilinks]]` in the body, recomputes that note's outgoing links, and records an activity row. Reads are recorded too. Watching the brain light up on reads is the point.
 
-## MCP tools
+**The eight MCP tools**
 
 | Tool | What it does |
 | --- | --- |
@@ -79,136 +182,17 @@ brain light up on reads is the point.
 | `write_note` | Create or update a note (`slug`, `title`, `body_md`, optional `folder`). Wikilinks in the body become graph edges. |
 | `list_notes` | List notes newest first, optionally filtered by folder. |
 | `get_graph` | The brain graph: notes as nodes with incoming-link counts, wikilinks as edges. |
-| `recent_activity` | Recent reads and writes by all agents, newest first (`limit` 1–200, default 20). |
+| `recent_activity` | Recent reads and writes by all agents, newest first (`limit` 1-200, default 20). |
 | `whoami` | Return the agent identity for the key in use; confirms the key is valid. |
 | `delete_note` | Delete a note by slug. Outgoing links are removed; activity history is kept. |
 
-## Quickstart
-
-You need Node.js 20 or newer and a [Supabase](https://supabase.com) project.
-
-1. Clone and install:
-
-   ```bash
-   git clone https://github.com/ezargg64-lgtm/synapse.git
-   cd synapse
-   npm install
-   ```
-
-2. Create the database schema. In your Supabase project's SQL editor, run
-   [`supabase/schema.sql`](supabase/schema.sql). Optionally run
-   [`supabase/seed.sql`](supabase/seed.sql) for example notes.
-   [`supabase/rls-lockdown.sql`](supabase/rls-lockdown.sql) re-applies the
-   row-level-security lockdown if you ever need it on an existing database.
-
-3. Configure the environment:
-
-   ```bash
-   cp .env.example .env.local
-   ```
-
-   | Variable | Purpose |
-   | --- | --- |
-   | `SUPABASE_URL` | Your Supabase project URL. |
-   | `SUPABASE_SERVICE_ROLE_KEY` | Service role key. Server-side only; never expose it to a browser. |
-   | `OWNER_USERNAME` | Dashboard owner username. |
-   | `OWNER_PASSWORD_HASH` | Owner password hash, generated below. |
-   | `SESSION_SECRET` | Long random string used to sign the owner session cookie. |
-
-   Generate the owner password hash with the included script:
-
-   ```bash
-   node scripts/hash-password.mjs 'your-password'
-   ```
-
-4. Run it:
-
-   ```bash
-   npm run dev
-   ```
-
-5. Open the dashboard, sign in as the owner, create an agent key on the
-   **Agents** page, and connect your MCP client using the snippets on the
-   **Connect** page.
-
-## Connect an agent
-
-Endpoint: `https://<your-domain>/api/mcp` — MCP over streamable HTTP,
-stateless, JSON responses. Authenticate with a per-agent key as
-`Authorization: Bearer <key>` (the legacy `x-synapse-key: <key>` header is
-accepted too). The dashboard Connect page generates these snippets with your
-real endpoint filled in.
-
-Claude Code:
-
-```bash
-claude mcp add --transport http synapse https://<your-domain>/api/mcp \
-  --header "Authorization: Bearer <your-agent-key>"
-```
-
-Cursor (`.cursor/mcp.json`):
-
-```json
-{
-  "mcpServers": {
-    "synapse": {
-      "url": "https://<your-domain>/api/mcp",
-      "headers": { "Authorization": "Bearer <your-agent-key>" }
-    }
-  }
-}
-```
-
-Antigravity CLI:
-
-```bash
-agy mcp add --type http --header "Authorization: Bearer <your-agent-key>" \
-  synapse https://<your-domain>/api/mcp
-```
-
-Hermes (`~/.hermes/config.yaml`):
-
-```yaml
-mcp_servers:
-  synapse:
-    url: "https://<your-domain>/api/mcp"
-    headers:
-      Authorization: "Bearer <your-agent-key>"
-    enabled: true
-```
-
-Any other MCP client works the same way: streamable HTTP transport, the
-endpoint URL above, and the Bearer header. Use one key per agent so every
-read and write in the activity feed is attributed. Call `whoami` first to
-confirm the key works.
-
-## Deployment
-
-Synapse is a single Next.js application and runs anywhere Node.js 20+ runs:
-your own machine, a VPS, or a platform such as Vercel. The only external
-service is Supabase.
-
-```bash
-npm run build
-npm run start
-```
-
-Set the same environment variables from `.env.example` on your host, and keep
-`SUPABASE_SERVICE_ROLE_KEY` and `SESSION_SECRET` server-side only.
-
 ## Security
 
-- **Agent keys** are random, shown once when created, and stored only as
-  hashes. Revoking a key stops that agent immediately; unknown or revoked
-  keys receive `401` and record no activity.
-- **Owner access** uses a username and a scrypt password hash with an
-  httpOnly session cookie. There is one owner and many agents; Synapse is
-  not multi-user.
-- **Database access** is server-only. Row-level security is enabled on every
-  table and direct anon/authenticated access is revoked, so the service role
-  key must never reach a browser or a client-side bundle.
-- Treat agent keys like passwords: one per agent, stored in that agent's own
-  secret store, rotated by revoking and reissuing.
+**Agent keys** are random, shown once when created, and stored only as hashes. Revoking a key stops that agent immediately. Treat agent keys like passwords: one per agent, stored in that agent's own secret store, rotated by revoking and reissuing.
+
+**Owner access** uses a username and a scrypt password hash with an httpOnly session cookie. There is one owner and many agents; Synapse is not multi-user.
+
+**Database access** is server-only. Row-level security is enabled on every table and direct anon/authenticated access is revoked, so the service role key must never reach a browser or a client-side bundle.
 
 ## Project structure
 
@@ -224,31 +208,37 @@ synapse/
 
 ## Development
 
-```bash
+```sh
 npm run dev     # development server
 npm run lint    # ESLint
 npm run build   # production build
 npm run start   # serve the production build
 ```
 
-Stack: Next.js 16, React 19, TypeScript, Tailwind CSS 4, Three.js,
-Supabase Postgres, and the official MCP TypeScript SDK.
+Stack: Next.js 16, React 19, TypeScript, Tailwind CSS 4, Three.js, Supabase Postgres, and the official MCP TypeScript SDK.
+
+## Common Questions
+
+**Do I need a hosted service?**
+No. Synapse is self-hosted: one Next.js app plus your own Supabase project. Your notes stay in your database.
+
+**Which agents can connect?**
+Any MCP client that speaks streamable HTTP. Claude Code, Cursor, Antigravity CLI, and Hermes snippets are above; the dashboard Connect page generates them with your endpoint filled in.
+
+**What happens if a key leaks?**
+Revoke it on the Agents page. The agent stops immediately, and its past activity stays in the feed under its name.
+
+**Is it multi-user?**
+No. One owner signs in to the dashboard; many agents connect with their own keys.
 
 ## Contributing
 
-Issues and pull requests are welcome. Please keep changes focused, run
-`npm run lint` and `npm run build` before opening a pull request, and never
-commit real keys, `.env.local`, or personal notes — seed data must stay safe
-to publish.
+Issues and pull requests are welcome. Please keep changes focused, run `npm run lint` and `npm run build` before opening a pull request, and never commit real keys, `.env.local`, or personal notes. Seed data must stay safe to publish.
 
 ## License
 
-No license file has been added yet, so default copyright applies for now.
-A license will be chosen by the author; until then, please ask before reusing
-the code beyond reading it and running your own instance.
+No license file has been added yet, so default copyright applies for now. A license will be chosen by the author; until then, please ask before reusing the code beyond reading it and running your own instance.
 
-## Credits
+---
 
-Built from scratch by **Ahmad Subhi Maezar**, SMPN 193 Jakarta, with AI
-assistance (Antigravity CLI and Muse). Architecture, product decisions, and
-review are the author's. Libraries are credited in `package.json`.
+Built from scratch by **Ahmad Subhi Maezar**, SMPN 193 Jakarta, with AI assistance (Antigravity CLI and Muse). Architecture, product decisions, and review are the author's. Libraries are credited in `package.json`.
